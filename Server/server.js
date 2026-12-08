@@ -5,6 +5,13 @@ import bcrypt from "bcryptjs";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { screenEmergency } from "./services/emergencyScreening.js";
+import {
+  AiServiceError,
+  generateHealthGuidance,
+  getGroqConfig,
+} from "./services/groqService.js";
+import { createAiRateLimiter } from "./middleware/rateLimit.js";
 
 dotenv.config();
 
@@ -12,11 +19,72 @@ const app = express();
 
 
 // ==========================================
-// BASIC SETUP
+// BASIC SETUP & CORS
 // ==========================================
 
-app.use(cors());
-app.use(express.json());
+const DEFAULT_ALLOWED_ORIGINS = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:4173",
+  "http://127.0.0.1:4173",
+];
+
+function getAllowedOrigins() {
+  const configured = [
+    process.env.FRONTEND_URL || "",
+    ...(process.env.ALLOWED_ORIGINS || "").split(","),
+  ]
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  return new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]);
+}
+
+const allowedOrigins = getAllowedOrigins();
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) {
+        return callback(null, true);
+      }
+      const normalizedOrigin = origin.replace(/\/+$/, "");
+      if (allowedOrigins.has(normalizedOrigin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+    methods: ["GET", "POST", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
+
+app.use(express.json({ limit: "32kb" }));
+
+app.use((err, req, res, next) => {
+  if (err?.type === "entity.too.large") {
+    return res.status(413).json({
+      success: false,
+      code: "PAYLOAD_TOO_LARGE",
+      message: "Request payload is too large. Please shorten your message.",
+    });
+  }
+  if (err?.message === "Origin not allowed by CORS") {
+    return res.status(403).json({
+      success: false,
+      code: "CORS_FORBIDDEN",
+      message: "Request origin is not permitted.",
+    });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({
+      success: false,
+      code: "INVALID_JSON",
+      message: "Invalid JSON request body.",
+    });
+  }
+  return next(err);
+});
 
 
 // ==========================================
@@ -25,6 +93,8 @@ app.use(express.json());
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const usersFile = path.join(__dirname, "users.json");
+const facilitiesFile = path.join(__dirname, "facilities.json");
 
 
 
@@ -131,51 +201,6 @@ function saveFacilities(facilities) {
             2
         )
     );
-
-}
-
-
-function saveUsers(users) {
-
-    fs.writeFileSync(
-        usersFile,
-        JSON.stringify(users, null, 2)
-    );
-    function getFacilities() {
-
-    try {
-
-        const data = fs.readFileSync(
-            facilitiesFile,
-            "utf-8"
-        );
-
-        return JSON.parse(data);
-
-    } catch (error) {
-
-        console.error(
-            "Unable to read facilities file."
-        );
-
-        return [];
-    }
-
-}
-
-
-function saveFacilities(facilities) {
-
-    fs.writeFileSync(
-        facilitiesFile,
-        JSON.stringify(
-            facilities,
-            null,
-            2
-        )
-    );
-
-}
 
 }
 
@@ -811,12 +836,136 @@ app.post("/facilities", (req, res) => {
 });
 
 // ==========================================
+// SWASTHYA AI (GROQ) ENDPOINTS
+// ==========================================
+
+const MAX_MESSAGE_CHARS = 1000;
+const MAX_HISTORY_TURNS = 10;
+const MAX_HISTORY_ITEM_CHARS = 1500;
+const aiRateLimiter = createAiRateLimiter();
+
+app.get("/ai/status", (req, res) => {
+  const config = getGroqConfig();
+  return res.json({
+    success: true,
+    available: config.configured,
+    model: config.model,
+    provider: config.provider,
+  });
+});
+
+app.post("/ai/chat", aiRateLimiter, async (req, res) => {
+  try {
+    const { message, history, consent } = req.body || {};
+
+    if (consent !== true) {
+      return res.status(400).json({
+        success: false,
+        code: "CONSENT_REQUIRED",
+        message:
+          "Please confirm your consent to external AI processing before sending symptoms.",
+      });
+    }
+
+    if (typeof message !== "string" || !message.trim()) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_MESSAGE",
+        message: "Please enter a non-empty message describing your question or symptoms.",
+      });
+    }
+
+    const trimmedMessage = message.trim();
+    if (trimmedMessage.length > MAX_MESSAGE_CHARS) {
+      return res.status(400).json({
+        success: false,
+        code: "MESSAGE_TOO_LONG",
+        message: `Message is too long. Please keep it under ${MAX_MESSAGE_CHARS} characters.`,
+      });
+    }
+
+    let sanitizedHistory = [];
+    if (history !== undefined) {
+      if (!Array.isArray(history)) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_HISTORY",
+          message: "Conversation history must be an array.",
+        });
+      }
+
+      sanitizedHistory = history
+        .slice(-MAX_HISTORY_TURNS)
+        .filter(
+          (item) =>
+            item &&
+            (item.role === "user" || item.role === "assistant") &&
+            typeof item.content === "string" &&
+            item.content.trim().length > 0
+        )
+        .map((item) => ({
+          role: item.role,
+          content: item.content.trim().slice(0, MAX_HISTORY_ITEM_CHARS),
+        }));
+    }
+
+    // 1. Deterministic emergency screening BEFORE any Groq request
+    const emergencyCheck = screenEmergency(trimmedMessage);
+    if (emergencyCheck.isEmergency) {
+      return res.json({
+        success: true,
+        emergency: true,
+        emergency_info: emergencyCheck,
+        reply: {
+          summary: emergencyCheck.message,
+          possible_explanations: [],
+          warning_signs: [emergencyCheck.title],
+          urgency: "urgent",
+          recommended_actions: emergencyCheck.actions,
+          safe_precautions: [],
+          follow_up_question: "",
+          disclaimer: emergencyCheck.note,
+        },
+      });
+    }
+
+    // 2. Call Groq service
+    const reply = await generateHealthGuidance({
+      message: trimmedMessage,
+      history: sanitizedHistory,
+    });
+
+    return res.json({
+      success: true,
+      emergency: false,
+      reply,
+    });
+  } catch (error) {
+    if (error instanceof AiServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+    }
+
+    console.error("AI CHAT ERROR:", error?.name || "UnknownError");
+    return res.status(500).json({
+      success: false,
+      code: "INTERNAL_ERROR",
+      message: "Unable to process your request right now. Please try again.",
+    });
+  }
+});
+
+// ==========================================
 // START SERVER
 // ==========================================
 
-const PORT = 5000;
+const PORT = Number(process.env.PORT) || 5000;
 
 app.listen(PORT, () => {
+    const aiConfig = getGroqConfig();
 
     console.log("");
     console.log("================================");
@@ -828,8 +977,8 @@ app.listen(PORT, () => {
     );
 
     console.log("Authentication: Enabled");
-    console.log("OTP: Disabled");
-    console.log("Resend: Disabled");
+    console.log(`Swasthya AI (Groq): ${aiConfig.configured ? "Configured" : "Not Configured"}`);
+    console.log(`Swasthya AI Model: ${aiConfig.model}`);
 
     console.log("================================");
     console.log("");
