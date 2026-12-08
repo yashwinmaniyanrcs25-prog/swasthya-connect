@@ -78,3 +78,42 @@ SwasthyaConnect is a community healthcare web application prototype intended to 
    ```
 
 8. Open the local URL printed by Vite in the terminal (usually `http://localhost:5173`).
+
+
+## Swasthya AI (Groq Integration)
+
+SwasthyaConnect includes **Swasthya AI Guide**, a dedicated conversational health-information assistant powered by the Groq JavaScript SDK (`groq-sdk`) on the Express backend.
+
+### Features
+- Dedicated **Swasthya AI** navigation item immediately after **Reports**, opening a full-page conversational interface.
+- Welcome screen with 6 quick-prompt symptom cards (`Fever and headache`, `Cough and cold`, `Stomach discomfort`, `Unusual tiredness`, `Skin irritation`, `General health questions`).
+- Structured, cautious AI guidance cards (summary, follow-up question, possible explanations, warning signs, recommended next steps, safe precautions, and informational disclaimer).
+- **Deterministic Emergency Safety Layer**: screens for critical warning signs (severe breathing difficulty, chest pain, stroke symptoms, unconsciousness, severe bleeding, poisoning, seizures) before any AI call and displays an immediate **Call 112** alert.
+- **Privacy & Consent**: requires explicit user consent before sending messages to Groq, keeps history only in temporary client-side memory, and includes **New Conversation** and **Clear Conversation** controls.
+- **Backend Protection**: request size limit (`32kb`), input length limit (`1000` chars), conversation history limit (`10` turns), IP-based rate limiting, and origin-based CORS.
+
+### Environment Variables
+
+#### Backend (`Server/.env`)
+Copy `Server/.env.example` to `Server/.env` and configure:
+- `PORT=5000`
+- `GROQ_API_KEY=` *(required for live AI responses; never expose in frontend or commit to Git)*
+- `GROQ_MODEL=llama-3.3-70b-versatile`
+- `FRONTEND_URL=https://your-site-name.netlify.app`
+- `ALLOWED_ORIGINS=https://your-site-name.netlify.app`
+- `RESEND_API_KEY=` *(existing email config)*
+
+#### Frontend (`.env` / Netlify Environment Variables)
+Copy `.env.example` to `.env` for local overrides, or set in Netlify Site Settings:
+- `VITE_API_BASE_URL=https://your-deployed-backend-url.example.com` *(defaults to `http://localhost:5000` only when running on `localhost`)*
+
+### Deployment (Netlify Frontend + Standalone Express Backend)
+1. **Deploy the Express backend (`Server/`)** to a Node.js host (such as Render, Railway, or Fly.io) with root directory `Server`, build command `npm install`, and start command `node server.js`.
+2. Set `GROQ_API_KEY`, `GROQ_MODEL=llama-3.3-70b-versatile`, `FRONTEND_URL`, and `ALLOWED_ORIGINS` (your live Netlify URL) in the backend host's environment variables.
+3. **Deploy the Vite frontend** on Netlify (`npm run build`, publish directory `dist`, configured in `netlify.toml`) and set `VITE_API_BASE_URL` in Netlify's environment variables to your deployed backend URL.
+
+### Running Tests
+```bash
+cd Server
+node --test test/ai.test.mjs
+```

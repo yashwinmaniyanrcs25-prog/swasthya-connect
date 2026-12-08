@@ -1,77 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import "./App.css";
-function CursorWaves() {
-  useEffect(() => {
-    let lastX = 0;
-    let lastY = 0;
-    let lastTime = 0;
-
-    const handleMouseMove = (event) => {
-      const now = Date.now();
-
-      // Don't create too many waves
-      if (now - lastTime < 70) {
-        return;
-      }
-
-      lastTime = now;
-
-      const x = event.clientX;
-      const y = event.clientY;
-
-      const distance = Math.sqrt(
-        Math.pow(x - lastX, 2) +
-        Math.pow(y - lastY, 2)
-      );
-
-      // Only create a wave when the pointer actually moves
-      if (distance < 12) {
-        return;
-      }
-
-      lastX = x;
-      lastY = y;
-
-      const wave = document.createElement("div");
-
-      wave.className = "cursor-wave";
-
-      wave.style.left = `${x}px`;
-      wave.style.top = `${y}px`;
-
-      document.body.appendChild(wave);
-
-      setTimeout(() => {
-        wave.remove();
-      }, 1400);
-    };
-
-    const handleClick = (event) => {
-      const ripple = document.createElement("div");
-
-      ripple.className = "cursor-ripple";
-
-      ripple.style.left = `${event.clientX}px`;
-      ripple.style.top = `${event.clientY}px`;
-
-      document.body.appendChild(ripple);
-
-      setTimeout(() => {
-        ripple.remove();
-      }, 1000);
-    };
-
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("click", handleClick);
-
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("click", handleClick);
-    };
-  }, []);
-
-  return null;
-}
+import SwasthyaAiChat, { AiSparkIcon } from "./components/SwasthyaAiChat";
+import { apiUrl } from "./config/api";
 function App() {
   const [screen, setScreen] = useState("home");
   const [role, setRole] = useState("");
@@ -198,7 +128,7 @@ const loginUser = async () => {
     setLoading(true);
 
     const response = await fetch(
-      "http://localhost:5000/login",
+      apiUrl("/login"),
       {
         method: "POST",
 
@@ -291,8 +221,6 @@ const loginUser = async () => {
   if (screen === "home") {
     return (
       <div className="dashboard">
-  <CursorWaves />
-
   {/* everything else */}
         <div className="medical-background">
 
@@ -409,6 +337,17 @@ const loginUser = async () => {
               onClick={() => navigateTo("reports")}
             >
               📋 Reports
+            </button>
+
+            <button
+              className="nav-link nav-link-ai"
+              onClick={() => {
+                setScreen("swasthya-ai");
+                setMessage("");
+              }}
+            >
+              <AiSparkIcon />
+              <span>Swasthya AI</span>
             </button>
 
           </div>
@@ -926,6 +865,30 @@ const loginUser = async () => {
       </div>
     );
   }
+
+// ==========================================
+// SWASTHYA AI GUIDE
+// ==========================================
+
+if (screen === "swasthya-ai") {
+  return (
+    <SwasthyaAiChat
+      onNavigateHome={(section) => {
+        setScreen("home");
+        if (section) {
+          setTimeout(() => navigateTo(section), 50);
+        }
+      }}
+      onOpenFacilities={() => {
+        setScreen("facilities");
+        setMessage("");
+      }}
+      onOpenSignIn={openSignIn}
+      isSignedIn={Boolean(role)}
+      onSignOut={signOut}
+    />
+  );
+}
 
 // ==========================================
 // HEALTHCARE FACILITIES
@@ -1579,6 +1542,17 @@ if (screen === "email") {
             📋 Reports
           </button>
 
+          <button
+            className="nav-link-ai"
+            onClick={() => {
+              setScreen("swasthya-ai");
+              setMessage("");
+            }}
+          >
+            <AiSparkIcon />
+            <span>Swasthya AI</span>
+          </button>
+
           <button>
             📍 Communities
           </button>
@@ -1993,6 +1967,17 @@ if (screen === "email") {
             }
           >
             📋 My Reports
+          </button>
+
+          <button
+            className="nav-link-ai"
+            onClick={() => {
+              setScreen("swasthya-ai");
+              setMessage("");
+            }}
+          >
+            <AiSparkIcon />
+            <span>Swasthya AI</span>
           </button>
 
         </div>
