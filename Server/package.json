@@ -3,15 +3,20 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node server.js"
+    "start": "node server.js",
+    "dev": "node server.js",
+    "create:admin": "node scripts/createAdmin.mjs",
+    "update:osm-healthcare": "node scripts/updateOsmHealthcare.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "google-auth-library": "^11.4.0",
     "groq-sdk": "^1.6.0",
-    "nodemailer": "^9.0.5",
-    "resend": "^6.19.0"
+    "osm-pbf-parser": "^2.3.0",
+    "resend": "^6.19.0",
+    "through2": "^5.0.13"
   }
 }

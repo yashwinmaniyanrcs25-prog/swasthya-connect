@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "id": "fac-1796797219046",
+    "name": "summer camp",
+    "location": "somanur",
+    "type": "PHC",
+    "phone": "8877998800",
+    "status": "Available",
+    "services": "nil",
+    "hours": "9:00 am to 12:00 pm",
+    "createdBy": "1796792017074",
+    "createdAt": "2026-12-09T06:20:19.046Z",
+    "updatedAt": "2026-12-09T06:20:19.047Z"
+  }
+]

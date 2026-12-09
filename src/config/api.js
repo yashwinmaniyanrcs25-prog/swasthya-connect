@@ -1,4 +1,4 @@
-const ENV_API_URL = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+const ENV_API_URL = (import.meta.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
 function resolveApiBaseUrl() {
   if (ENV_API_URL) {

@@ -1,102 +1,420 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import SwasthyaAiChat, { AiSparkIcon } from "./components/SwasthyaAiChat";
+import GoogleSignInButton from "./components/GoogleSignInButton";
+import NearbyFacilitiesSection from "./components/NearbyFacilitiesSection";
+import PhoneLocationSharePage from "./components/PhoneLocationSharePage";
+import AppointmentsSection from "./components/AppointmentsSection";
+import CampRegistrationsSection from "./components/CampRegistrationsSection";
+import HealthTimelineSection from "./components/HealthTimelineSection";
+import HealthRemindersSection from "./components/HealthRemindersSection";
+import FeedbackComplaintsSection from "./components/FeedbackComplaintsSection";
+import FamilyProfilesSection from "./components/FamilyProfilesSection";
+import EmergencyAssistanceSection from "./components/EmergencyAssistanceSection";
+import HealthEducationSection from "./components/HealthEducationSection";
+import AdminDashboardSection from "./components/AdminDashboardSection";
+import CommunityAwarenessSection from "./components/CommunityAwarenessSection";
+import MedicalDocumentVaultSection from "./components/MedicalDocumentVaultSection";
+import { MemberServicesHub, WorkerOperationsHub } from "./components/DashboardHubs";
+import { applyServiceWorkerUpdate, registerAppServiceWorker } from "./utils/swRegistration";
 import { apiUrl } from "./config/api";
+import {
+  createCamp,
+  createFacility,
+  createHealthRecord,
+  createReport,
+  deleteCamp,
+  deleteFacility,
+  deleteHealthRecord,
+  deleteReport,
+  fetchAppointments,
+  fetchAwarenessCampaigns,
+  fetchCampRegistrations,
+  fetchCamps,
+  fetchDashboardOverview,
+  fetchDashboardStatistics,
+  fetchEmergencyContacts,
+  fetchFacilities,
+  fetchFamilyInvitations,
+  fetchFamilyProfiles,
+  fetchFeedbackComplaints,
+  fetchHealthEducation,
+  fetchHealthRecords,
+  fetchHealthTimeline,
+  fetchMedicalDocuments,
+  fetchMyCampaignRegistrations,
+  fetchNotifications,
+  fetchReminders,
+  fetchReports,
+  fetchUserProfile,
+  fetchWorkerCampaigns,
+  markNotificationRead,
+  updateFacility,
+  updateReportStatus,
+} from "./services/dashboardApi";
+
+const POLL_INTERVAL_MS = 15_000;
+
+function formatRelativeOrDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatCampDayMonth(dateStr) {
+  if (!dateStr) return { day: "--", month: "---" };
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) {
+    const parts = String(dateStr).split(/[\s-]+/);
+    return { day: parts[0] || "--", month: (parts[1] || "---").slice(0, 3).toUpperCase() };
+  }
+  return {
+    day: String(d.getDate()).padStart(2, "0"),
+    month: d.toLocaleString("en-US", { month: "short" }).toUpperCase(),
+  };
+}
+
+function getInitialShareToken() {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get("shareLocationToken") || "";
+}
+
 function App() {
-  const [screen, setScreen] = useState("home");
+  const [shareLocationToken, setShareLocationToken] = useState(getInitialShareToken);
+  const [screen, setScreen] = useState(() =>
+    getInitialShareToken() ? "phone-location-share" : "home"
+  );
   const [role, setRole] = useState("");
-const [email, setEmail] = useState("");
-const [password, setPassword] = useState("");
-const [message, setMessage] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeSection, setActiveSection] = useState("overview");
   const [facilitySearch, setFacilitySearch] = useState("");
-const [facilityFilter, setFacilityFilter] = useState("All");
-const [selectedFacility, setSelectedFacility] = useState(null);
-const facilities = [
-  {
-    id: 1,
-    name: "Primary Health Centre",
-    location: "Sathyamangalam",
+  const [facilityFilter, setFacilityFilter] = useState("All");
+  const [selectedFacility, setSelectedFacility] = useState(null);
+
+  // Live data states
+  const [facilities, setFacilities] = useState([]);
+  const [campsList, setCampsList] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [campRegistrations, setCampRegistrations] = useState([]);
+  const [timelineEvents, setTimelineEvents] = useState([]);
+  const [remindersList, setRemindersList] = useState([]);
+  const [reminderCounts, setReminderCounts] = useState({
+    upcoming: 0,
+    overdue: 0,
+    completed: 0,
+    total: 0,
+  });
+  const [feedbackComplaints, setFeedbackComplaints] = useState([]);
+  const [familyProfiles, setFamilyProfiles] = useState([]);
+  const [familyInvitations, setFamilyInvitations] = useState({
+    incoming: [],
+    sent: [],
+  });
+  const [emergencyContacts, setEmergencyContacts] = useState([]);
+  const [educationArticles, setEducationArticles] = useState([]);
+  const [awarenessCampaigns, setAwarenessCampaigns] = useState([]);
+  const [myCampaignRegistrations, setMyCampaignRegistrations] = useState([]);
+  const [vaultDocuments, setVaultDocuments] = useState([]);
+  const [vaultUsage, setVaultUsage] = useState({
+    count: 0,
+    maxCount: 50,
+    totalBytes: 0,
+    maxBytes: 100 * 1024 * 1024,
+  });
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [networkBanner, setNetworkBanner] = useState("");
+  const [waitingSw, setWaitingSw] = useState(null);
+  const [memberView, setMemberView] = useState("overview");
+  const [workerView, setWorkerView] = useState("overview");
+  const [overview, setOverview] = useState(null);
+  const [dashboardStats, setDashboardStats] = useState(null);
+  const [userProfile, setUserProfile] = useState(null);
+  const [reports, setReports] = useState([]);
+  const [healthRecords, setHealthRecords] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [dataError, setDataError] = useState("");
+  const [lastUpdated, setLastUpdated] = useState("");
+  const [systemStatus, setSystemStatus] = useState("checking");
+
+  // Inline CRUD form states
+  const [workerActionPanel, setWorkerActionPanel] = useState("");
+  const [memberActionPanel, setMemberActionPanel] = useState("");
+  const [facilityForm, setFacilityForm] = useState({
+    name: "",
+    location: "",
     type: "PHC",
+    phone: "",
     status: "Available",
-    services: "General Healthcare, First Aid, Maternal Care",
-    phone: "+91 98765 43210",
-    hours: "8:00 AM - 8:00 PM",
-  },
+    services: "",
+    hours: "",
+  });
+  const [campForm, setCampForm] = useState({
+    title: "",
+    location: "",
+    date: "",
+    time: "",
+    description: "",
+    capacity: "",
+  });
+  const [reportForm, setReportForm] = useState({
+    title: "",
+    location: "",
+    category: "concern",
+    description: "",
+  });
+  const [recordForm, setRecordForm] = useState({
+    type: "measurement",
+    title: "",
+    value: "",
+    notes: "",
+  });
 
-  {
-    id: 2,
-    name: "Government Hospital",
-    location: "Bhavanisagar",
-    type: "Hospital",
-    status: "Available",
-    services: "Emergency Care, General Medicine, Diagnostics",
-    phone: "+91 98765 43211",
-    hours: "Open 24 Hours",
-  },
+  const refreshInFlightRef = useRef(false);
+  const activeAbortRef = useRef(null);
+  const didRestoreSessionRef = useRef(false);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
 
-  {
-    id: 3,
-    name: "Community Health Centre",
-    location: "Sathyamangalam Rural Area",
-    type: "CHC",
-    status: "Limited",
-    services: "General Consultation, Vaccination",
-    phone: "+91 98765 43212",
-    hours: "9:00 AM - 5:00 PM",
-  },
+  const loadLiveData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (refreshInFlightRef.current) return;
+      refreshInFlightRef.current = true;
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
 
-  {
-    id: 4,
-    name: "Urban Health Centre",
-    location: "Nearby Community",
-    type: "Clinic",
-    status: "Available",
-    services: "Primary Care, Health Screening",
-    phone: "+91 98765 43213",
-    hours: "9:00 AM - 6:00 PM",
-  },
+      if (!silent) {
+        setDataLoading(true);
+      }
 
-  {
-    id: 5,
-    name: "Rural Health Sub Centre",
-    location: "Village Community",
-    type: "Clinic",
-    status: "Available",
-    services: "Basic Healthcare, Immunization",
-    phone: "+91 98765 43214",
-    hours: "8:00 AM - 4:00 PM",
-  },
+      try {
+        const [ovRes, facRes, campsRes, eduRes] = await Promise.all([
+          fetchDashboardOverview(controller.signal),
+          fetchFacilities({}, controller.signal),
+          fetchCamps(controller.signal),
+          fetchHealthEducation({}, controller.signal),
+        ]);
 
-  {
-    id: 6,
-    name: "District Medical Centre",
-    location: "Erode District",
-    type: "Hospital",
-    status: "Available",
-    services: "Specialist Consultation, Diagnostics, Emergency",
-    phone: "+91 98765 43215",
-    hours: "Open 24 Hours",
-  },
-];
-const filteredFacilities = facilities.filter((facility) => {
+        setOverview(ovRes.overview || null);
+        setSystemStatus(ovRes.systemStatus || "active");
+        setFacilities(Array.isArray(facRes.facilities) ? facRes.facilities : []);
+        setCampsList(Array.isArray(campsRes.camps) ? campsRes.camps : []);
+        setEducationArticles(Array.isArray(eduRes.articles) ? eduRes.articles : []);
+        setLastUpdated(ovRes.overview?.lastUpdated || new Date().toISOString());
+        setDataError("");
 
-  const matchesSearch =
-    facility.name
-      .toLowerCase()
-      .includes(facilitySearch.toLowerCase()) ||
+        const token = sessionStorage.getItem("swasthya_session_token");
+        if (token) {
+          try {
+            const [statsRes, profRes, repRes, notifRes, apptRes, regRes, fcRes] = await Promise.all([
+              fetchDashboardStatistics(controller.signal),
+              fetchUserProfile(controller.signal),
+              fetchReports(controller.signal),
+              fetchNotifications(controller.signal),
+              fetchAppointments({}, controller.signal),
+              fetchCampRegistrations({}, controller.signal),
+              fetchFeedbackComplaints({}, controller.signal),
+            ]);
+            const restoredUser = profRes.profile || null;
+            setDashboardStats(statsRes);
+            setUserProfile(restoredUser);
+            setReports(Array.isArray(repRes.reports) ? repRes.reports : []);
+            setNotifications(Array.isArray(notifRes.notifications) ? notifRes.notifications : []);
+            setUnreadCount(notifRes.unreadCount || 0);
+            setAppointments(Array.isArray(apptRes.appointments) ? apptRes.appointments : []);
+            setCampRegistrations(
+              Array.isArray(regRes.registrations) ? regRes.registrations : []
+            );
+            setFeedbackComplaints(Array.isArray(fcRes.items) ? fcRes.items : []);
 
-    facility.location
-      .toLowerCase()
-      .includes(facilitySearch.toLowerCase());
+            if (restoredUser?.role) {
+              setRole(restoredUser.role);
+              if (!didRestoreSessionRef.current) {
+                didRestoreSessionRef.current = true;
+                if (shareLocationToken) {
+                  setScreen("phone-location-share");
+                } else if (
+                  screenRef.current === "home" ||
+                  screenRef.current === "role" ||
+                  screenRef.current === "email"
+                ) {
+                  setScreen(
+                    restoredUser.role === "admin"
+                      ? "admin-dashboard"
+                      : restoredUser.role === "worker"
+                        ? "worker-dashboard"
+                        : "member-dashboard"
+                  );
+                }
+              }
+            }
 
-  const matchesFilter =
-    facilityFilter === "All" ||
-    facility.type === facilityFilter;
+            if (restoredUser?.role === "member") {
+              const [hrRes, tlRes, remRes, fpRes, fiRes, ecRes, campgRes, myCregRes, docRes] =
+                await Promise.all([
+                  fetchHealthRecords(controller.signal),
+                  fetchHealthTimeline({}, controller.signal),
+                  fetchReminders({}, controller.signal),
+                  fetchFamilyProfiles(controller.signal),
+                  fetchFamilyInvitations(controller.signal),
+                  fetchEmergencyContacts(controller.signal),
+                  fetchAwarenessCampaigns({}, controller.signal),
+                  fetchMyCampaignRegistrations(controller.signal),
+                  fetchMedicalDocuments({}, controller.signal).catch(() => ({
+                    documents: [],
+                    usage: { count: 0, maxCount: 50, totalBytes: 0, maxBytes: 100 * 1024 * 1024 },
+                  })),
+                ]);
+              setHealthRecords(Array.isArray(hrRes.records) ? hrRes.records : []);
+              setTimelineEvents(Array.isArray(tlRes.events) ? tlRes.events : []);
+              setRemindersList(Array.isArray(remRes.reminders) ? remRes.reminders : []);
+              setReminderCounts(
+                remRes.counts || { upcoming: 0, overdue: 0, completed: 0, total: 0 }
+              );
+              setFamilyProfiles(Array.isArray(fpRes.profiles) ? fpRes.profiles : []);
+              setFamilyInvitations({
+                incoming: Array.isArray(fiRes.incoming) ? fiRes.incoming : [],
+                sent: Array.isArray(fiRes.sent) ? fiRes.sent : [],
+              });
+              setEmergencyContacts(Array.isArray(ecRes.contacts) ? ecRes.contacts : []);
+              setAwarenessCampaigns(Array.isArray(campgRes.campaigns) ? campgRes.campaigns : []);
+              setMyCampaignRegistrations(
+                Array.isArray(myCregRes.registrations) ? myCregRes.registrations : []
+              );
+              setVaultDocuments(Array.isArray(docRes.documents) ? docRes.documents : []);
+              if (docRes.usage) setVaultUsage(docRes.usage);
+            } else if (restoredUser?.role === "worker") {
+              const wCampgRes = await fetchWorkerCampaigns(controller.signal);
+              setAwarenessCampaigns(Array.isArray(wCampgRes.campaigns) ? wCampgRes.campaigns : []);
+            }
+          } catch (authErr) {
+            if (authErr?.name === "AbortError") throw authErr;
+            if (authErr?.status === 401 || authErr?.status === 404) {
+              sessionStorage.removeItem("swasthya_session_token");
+              didRestoreSessionRef.current = false;
+              setUserProfile(null);
+              setRole("");
+              setDashboardStats(null);
+              setReports([]);
+              setHealthRecords([]);
+              setAppointments([]);
+              setCampRegistrations([]);
+              setTimelineEvents([]);
+              setRemindersList([]);
+              setReminderCounts({ upcoming: 0, overdue: 0, completed: 0, total: 0 });
+              setFeedbackComplaints([]);
+              setFamilyProfiles([]);
+              setFamilyInvitations({ incoming: [], sent: [] });
+              setEmergencyContacts([]);
+              setAwarenessCampaigns([]);
+              setMyCampaignRegistrations([]);
+              setVaultDocuments([]);
+              setNotifications([]);
+              setUnreadCount(0);
+              if (
+                screenRef.current === "worker-dashboard" ||
+                screenRef.current === "member-dashboard"
+              ) {
+                setScreen("home");
+                setMessage("Your session has expired. Please sign in again.");
+              }
+            }
+          }
+        }
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+        setSystemStatus("offline");
+        setDataError(
+          err?.message || "Unable to load live data from the SwasthyaConnect backend."
+        );
+      } finally {
+        refreshInFlightRef.current = false;
+        setDataLoading(false);
+      }
+    },
+    []
+  );
 
-  return matchesSearch && matchesFilter;
-});
+  useEffect(() => {
+    loadLiveData();
+
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadLiveData({ silent: true });
+      }
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        loadLiveData({ silent: true });
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort();
+      }
+    };
+  }, [loadLiveData]);
+
+  useEffect(() => {
+    const cleanupSw = registerAppServiceWorker({
+      onUpdateAvailable: (worker) => setWaitingSw(worker),
+    });
+
+    const handleOffline = () => {
+      setIsOnline(false);
+      setNetworkBanner(
+        "Offline — Saved Health Education guides remain available; private features require internet."
+      );
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      setNetworkBanner("Back online — refreshing live data...");
+      loadLiveData({ silent: true });
+      setTimeout(() => setNetworkBanner(""), 3500);
+    };
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      cleanupSw();
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [loadLiveData]);
+
+  const filteredFacilities = facilities.filter((facility) => {
+    const matchesSearch =
+      (facility.name || "").toLowerCase().includes(facilitySearch.toLowerCase()) ||
+      (facility.location || "").toLowerCase().includes(facilitySearch.toLowerCase());
+
+    const matchesFilter =
+      facilityFilter === "All" || facility.type === facilityFilter;
+
+    return matchesSearch && matchesFilter;
+  });
 // ==========================================
 // LOGIN
 // ==========================================
@@ -116,10 +434,13 @@ const loginUser = async () => {
 
   if (
     role === "worker" &&
-    !email.toLowerCase().endsWith("@bitsync.in")
+    (() => {
+      const parts = email.trim().toLowerCase().split("@");
+      return parts.length !== 2 || !parts[0] || parts[1] !== "bitsathy.ac.in";
+    })()
   ) {
     setMessage(
-      "Health Workers must use their @bitsync.in email."
+      "Health Workers must use their @bitsathy.ac.in email."
     );
     return;
   }
@@ -147,18 +468,27 @@ const loginUser = async () => {
     const data = await response.json();
 
     if (data.success) {
+      if (data.sessionToken) {
+        sessionStorage.setItem("swasthya_session_token", data.sessionToken);
+      }
 
+      const authedUser = data.user || { email: email.trim(), role };
+      didRestoreSessionRef.current = true;
+      setUserProfile(authedUser);
+      setRole(authedUser.role || role);
+      setPassword("");
       setMessage("Login successful!");
+      loadLiveData({ silent: true });
 
-      setTimeout(() => {
-
-        if (role === "worker") {
-          setScreen("worker-dashboard");
-        } else {
-          setScreen("member-dashboard");
-        }
-
-      }, 400);
+      setScreen(
+        shareLocationToken
+          ? "phone-location-share"
+          : (authedUser.role || role) === "admin"
+            ? "admin-dashboard"
+            : (authedUser.role || role) === "worker"
+              ? "worker-dashboard"
+              : "member-dashboard"
+      );
 
     } else {
 
@@ -184,12 +514,73 @@ const loginUser = async () => {
 };
  
   const signOut = () => {
+    fetch(apiUrl("/auth/logout"), { method: "POST" }).catch(() => {});
+    sessionStorage.removeItem("swasthya_session_token");
+    window.google?.accounts?.id?.disableAutoSelect?.();
+    didRestoreSessionRef.current = false;
     setScreen("home");
     setRole("");
     setEmail("");
-   
+    setPassword("");
+    setUserProfile(null);
+    setDashboardStats(null);
+    setReports([]);
+    setHealthRecords([]);
+    setAppointments([]);
+    setCampRegistrations([]);
+    setTimelineEvents([]);
+    setRemindersList([]);
+    setReminderCounts({ upcoming: 0, overdue: 0, completed: 0, total: 0 });
+    setFeedbackComplaints([]);
+    setFamilyProfiles([]);
+    setFamilyInvitations({ incoming: [], sent: [] });
+    setEmergencyContacts([]);
+    setAwarenessCampaigns([]);
+    setMyCampaignRegistrations([]);
+    setVaultDocuments([]);
+    setNotifications([]);
+    setUnreadCount(0);
+    setShowNotifications(false);
     setMessage("");
     setActiveSection("overview");
+    setMemberView("overview");
+    setWorkerView("overview");
+  };
+
+  const getDashboardScreen = () => {
+    const activeRole = userProfile?.role || role;
+    if (activeRole === "admin") return "admin-dashboard";
+    return activeRole === "worker" ? "worker-dashboard" : "member-dashboard";
+  };
+
+  const renderAuthNavActions = () => {
+    if (userProfile) {
+      const targetDash = getDashboardScreen();
+      const onDashboard = screen === targetDash;
+      return (
+        <>
+          <div className="auth-user-chip" title={userProfile.email}>
+            <span>{userProfile.name || userProfile.email}</span>
+            <span className="auth-user-role">{userProfile.role}</span>
+          </div>
+          <button
+            className={`nav-dashboard-btn ${onDashboard ? "active" : ""}`}
+            onClick={() => setScreen(targetDash)}
+          >
+            {onDashboard ? "Dashboard" : "← Back to Dashboard"}
+          </button>
+          <button className="signin-button" onClick={signOut}>
+            Logout →
+          </button>
+        </>
+      );
+    }
+
+    return (
+      <button className="signin-button" onClick={openSignIn}>
+        Sign In →
+      </button>
+    );
   };
 
   // ==========================================
@@ -358,20 +749,18 @@ const loginUser = async () => {
             <button
               className="notification-btn"
               onClick={() => {
-                setMessage("You have no new notifications.");
+                setMessage(
+                  userProfile
+                    ? `You have ${unreadCount} unread notification(s).`
+                    : "Sign in to view your notifications."
+                );
               }}
               title="Notifications"
             >
               🔔
             </button>
 
-
-            <button
-              className="signin-button"
-              onClick={openSignIn}
-            >
-              Sign In →
-            </button>
+            {renderAuthNavActions()}
 
           </div>
 
@@ -410,7 +799,11 @@ const loginUser = async () => {
 
             <div className="status">
               <span className="status-dot"></span>
-              System Active
+              {systemStatus === "offline"
+                ? "Backend Offline"
+                : systemStatus === "checking"
+                  ? "Connecting..."
+                  : "System Active"}
             </div>
 
           </div>
@@ -448,11 +841,11 @@ const loginUser = async () => {
             </h3>
 
             <div className="number">
-              24
+              {dataLoading ? "—" : dataError ? "N/A" : (overview?.facilitiesCount ?? 0)}
             </div>
 
             <p>
-              Registered facilities
+              {lastUpdated ? `Updated ${formatRelativeOrDate(lastUpdated)}` : "Registered facilities"}
             </p>
           </div>
 
@@ -463,7 +856,7 @@ const loginUser = async () => {
             </h3>
 
             <div className="number">
-              12
+              {dataLoading ? "—" : dataError ? "N/A" : (overview?.campsCount ?? 0)}
             </div>
 
             <p>
@@ -478,7 +871,7 @@ const loginUser = async () => {
             </h3>
 
             <div className="number">
-              186
+              {dataLoading ? "—" : dataError ? "N/A" : (overview?.reportsCount ?? 0)}
             </div>
 
             <p>
@@ -493,7 +886,7 @@ const loginUser = async () => {
             </h3>
 
             <div className="number">
-              18
+              {dataLoading ? "—" : dataError ? "N/A" : (overview?.areasCovered ?? 0)}
             </div>
 
             <p>
@@ -502,6 +895,12 @@ const loginUser = async () => {
           </div>
 
         </section>
+
+        {dataError && (
+          <div className="message" role="alert">
+            {dataError}
+          </div>
+        )}
 
 
         {/* =====================================
@@ -536,9 +935,8 @@ const loginUser = async () => {
 
               <button
                 onClick={() => {
-                  setMessage(
-                    "24 healthcare facilities are currently registered."
-                  );
+                  setScreen("facilities");
+                  setMessage("");
                 }}
               >
                 View All
@@ -546,68 +944,29 @@ const loginUser = async () => {
 
             </div>
 
-
-            <div className="facility">
-
-              <div>
-
-                <strong>
-                  Primary Health Centre
-                </strong>
-
-                <p>
-                  Sathyamangalam
-                </p>
-
-              </div>
-
-              <span className="available">
-                Available
-              </span>
-
-            </div>
-
-
-            <div className="facility">
-
-              <div>
-
-                <strong>
-                  Government Hospital
-                </strong>
-
-                <p>
-                  Bhavanisagar
-                </p>
-
-              </div>
-
-              <span className="available">
-                Available
-              </span>
-
-            </div>
-
-
-            <div className="facility">
-
-              <div>
-
-                <strong>
-                  Community Health Centre
-                </strong>
-
-                <p>
-                  Nearby Rural Area
-                </p>
-
-              </div>
-
-              <span className="limited">
-                Limited
-              </span>
-
-            </div>
+            {dataLoading ? (
+              <p className="empty-state-inline">Loading facilities...</p>
+            ) : (overview?.recentFacilities?.length ?? 0) === 0 ? (
+              <p className="empty-state-inline">
+                No healthcare facilities registered yet.
+              </p>
+            ) : (
+              overview.recentFacilities.map((fac) => (
+                <div className="facility" key={fac.id}>
+                  <div>
+                    <strong>{fac.name}</strong>
+                    <p>{fac.location}</p>
+                  </div>
+                  <span
+                    className={
+                      fac.status === "Available" ? "available" : "limited"
+                    }
+                  >
+                    {fac.status}
+                  </span>
+                </div>
+              ))
+            )}
 
           </div>
 
@@ -638,7 +997,7 @@ const loginUser = async () => {
               <button
                 onClick={() => {
                   setMessage(
-                    "12 health camps are currently active or upcoming."
+                    `${overview?.campsCount ?? 0} health camps are currently active or upcoming.`
                   );
                 }}
               >
@@ -647,71 +1006,31 @@ const loginUser = async () => {
 
             </div>
 
-
-            <div className="camp">
-
-              <div className="date">
-                <strong>18</strong>
-                <span>AUG</span>
-              </div>
-
-              <div>
-
-                <strong>
-                  General Health Check-up
-                </strong>
-
-                <p>
-                  Community Hall • 9:00 AM
-                </p>
-
-              </div>
-
-            </div>
-
-
-            <div className="camp">
-
-              <div className="date">
-                <strong>22</strong>
-                <span>AUG</span>
-              </div>
-
-              <div>
-
-                <strong>
-                  Blood Pressure Screening
-                </strong>
-
-                <p>
-                  Village Health Centre • 10:00 AM
-                </p>
-
-              </div>
-
-            </div>
-
-
-            <div className="camp">
-
-              <div className="date">
-                <strong>27</strong>
-                <span>AUG</span>
-              </div>
-
-              <div>
-
-                <strong>
-                  Awareness & Screening Camp
-                </strong>
-
-                <p>
-                  Government School • 9:30 AM
-                </p>
-
-              </div>
-
-            </div>
+            {dataLoading ? (
+              <p className="empty-state-inline">Loading health camps...</p>
+            ) : (overview?.upcomingCamps?.length ?? 0) === 0 ? (
+              <p className="empty-state-inline">
+                No upcoming health camps scheduled yet.
+              </p>
+            ) : (
+              overview.upcomingCamps.map((camp) => {
+                const { day, month } = formatCampDayMonth(camp.date);
+                return (
+                  <div className="camp" key={camp.id}>
+                    <div className="date">
+                      <strong>{day}</strong>
+                      <span>{month}</span>
+                    </div>
+                    <div>
+                      <strong>{camp.title}</strong>
+                      <p>
+                        {camp.location} • {camp.time}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })
+            )}
 
           </div>
 
@@ -743,12 +1062,11 @@ const loginUser = async () => {
 
             <button
               onClick={() => {
-                setMessage(
-                  "Community health report generation is ready."
-                );
+                loadLiveData();
+                setMessage("Community health overview refreshed from live backend records.");
               }}
             >
-              Generate Report
+              Refresh Data
             </button>
 
           </div>
@@ -762,7 +1080,7 @@ const loginUser = async () => {
               </span>
 
               <strong>
-                68
+                {dataLoading ? "—" : (overview?.healthStats?.healthConcerns ?? 0)}
               </strong>
             </div>
 
@@ -773,7 +1091,7 @@ const loginUser = async () => {
               </span>
 
               <strong>
-                94
+                {dataLoading ? "—" : (overview?.healthStats?.userMeasurements ?? 0)}
               </strong>
             </div>
 
@@ -784,7 +1102,7 @@ const loginUser = async () => {
               </span>
 
               <strong>
-                52
+                {dataLoading ? "—" : (overview?.healthStats?.resolvedReports ?? 0)}
               </strong>
             </div>
 
@@ -795,7 +1113,7 @@ const loginUser = async () => {
               </span>
 
               <strong>
-                16
+                {dataLoading ? "—" : (overview?.healthStats?.pendingReports ?? 0)}
               </strong>
             </div>
 
@@ -867,6 +1185,29 @@ const loginUser = async () => {
   }
 
 // ==========================================
+// PHONE LOCATION SHARE BRIDGE
+// ==========================================
+
+if (screen === "phone-location-share") {
+  return (
+    <PhoneLocationSharePage
+      token={shareLocationToken}
+      userProfile={userProfile}
+      onOpenSignIn={openSignIn}
+      onDone={() => {
+        setShareLocationToken("");
+        if (typeof window !== "undefined") {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("shareLocationToken");
+          window.history.replaceState({}, "", url.toString());
+        }
+        setScreen("facilities");
+      }}
+    />
+  );
+}
+
+// ==========================================
 // SWASTHYA AI GUIDE
 // ==========================================
 
@@ -884,7 +1225,9 @@ if (screen === "swasthya-ai") {
         setMessage("");
       }}
       onOpenSignIn={openSignIn}
-      isSignedIn={Boolean(role)}
+      isSignedIn={Boolean(userProfile)}
+      userProfile={userProfile}
+      onBackToDashboard={() => setScreen(getDashboardScreen())}
       onSignOut={signOut}
     />
   );
@@ -919,18 +1262,17 @@ if (screen === "facilities") {
           <button
             className="notification-btn"
             onClick={() => {
-              setMessage("You have no new notifications.");
+              setMessage(
+                userProfile
+                  ? `You have ${unreadCount} unread notification(s).`
+                  : "Sign in to view your notifications."
+              );
             }}
           >
             🔔
           </button>
 
-          <button
-            className="signin-button"
-            onClick={openSignIn}
-          >
-            Sign In →
-          </button>
+          {renderAuthNavActions()}
 
         </div>
 
@@ -944,11 +1286,21 @@ if (screen === "facilities") {
         <button
           className="back-dashboard"
           onClick={() => {
-            setScreen("home");
-            setActiveSection("facilities");
+            if (userProfile) {
+              setScreen(getDashboardScreen());
+            } else {
+              setScreen("home");
+              setActiveSection("facilities");
+            }
           }}
         >
-          ← Back to Dashboard
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="9" rx="1.5" />
+            <rect x="14" y="3" width="7" height="5" rx="1.5" />
+            <rect x="14" y="12" width="7" height="9" rx="1.5" />
+            <rect x="3" y="16" width="7" height="5" rx="1.5" />
+          </svg>
+          <span>Back to Dashboard</span>
         </button>
 
 
@@ -970,6 +1322,12 @@ if (screen === "facilities") {
 
       </header>
 
+
+      {/* NEARBY HEALTHCARE FACILITIES (OPENSTREETMAP) */}
+      <NearbyFacilitiesSection
+        isSignedIn={Boolean(userProfile)}
+        onOpenSignIn={openSignIn}
+      />
 
       {/* SEARCH + FILTER */}
 
@@ -1247,6 +1605,45 @@ if (screen === "facilities") {
               📞 Contact Facility
             </button>
 
+            {role === "worker" && (
+              <div className="inline-row-actions" style={{ marginTop: "12px", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  className="mini-action-btn"
+                  onClick={async () => {
+                    try {
+                      const nextStatus =
+                        selectedFacility.status === "Available" ? "Limited" : "Available";
+                      const res = await updateFacility(selectedFacility.id, {
+                        status: nextStatus,
+                      });
+                      setSelectedFacility(res.facility);
+                      await loadLiveData({ silent: true });
+                    } catch (err) {
+                      setMessage(err.message);
+                    }
+                  }}
+                >
+                  Toggle Status ({selectedFacility.status === "Available" ? "Set Limited" : "Set Available"})
+                </button>
+                <button
+                  type="button"
+                  className="mini-action-btn danger"
+                  onClick={async () => {
+                    try {
+                      await deleteFacility(selectedFacility.id);
+                      setSelectedFacility(null);
+                      await loadLiveData({ silent: true });
+                    } catch (err) {
+                      setMessage(err.message);
+                    }
+                  }}
+                >
+                  Delete Facility
+                </button>
+              </div>
+            )}
+
           </div>
 
         </div>
@@ -1350,6 +1747,36 @@ if (screen === "facilities") {
 
           </button>
 
+          <button
+            className={
+              role === "admin"
+                ? "role-card selected"
+                : "role-card"
+            }
+            onClick={() => {
+              setRole("admin");
+              setMessage("");
+            }}
+          >
+
+            <div className="role-icon">
+              🛡️
+            </div>
+
+            <div>
+
+              <h3>
+                Administrator
+              </h3>
+
+              <p>
+                For authorized platform administrators
+              </p>
+
+            </div>
+
+          </button>
+
 
           {role && (
             <button
@@ -1395,14 +1822,16 @@ if (screen === "email") {
 
 
         <div className="auth-icon">
-          {role === "worker" ? "👨‍⚕️" : "👥"}
+          {role === "admin" ? "🛡️" : role === "worker" ? "👨‍⚕️" : "👥"}
         </div>
 
 
         <h1>
-          {role === "worker"
-            ? "Health Worker Sign In"
-            : "Community Member Sign In"}
+          {role === "admin"
+            ? "Administrator Sign In"
+            : role === "worker"
+              ? "Health Worker Sign In"
+              : "Community Member Sign In"}
         </h1>
 
 
@@ -1427,7 +1856,7 @@ if (screen === "email") {
           }}
           placeholder={
             role === "worker"
-              ? "name@bitsync.in"
+              ? "name@bitsathy.ac.in"
               : "name@gmail.com"
           }
         />
@@ -1436,7 +1865,7 @@ if (screen === "email") {
         {role === "worker" && (
           <p className="email-hint">
             Health Workers must use their
-            <strong> @bitsync.in </strong>
+            <strong> @bitsathy.ac.in </strong>
             email address.
           </p>
         )}
@@ -1489,11 +1918,73 @@ if (screen === "email") {
             : "Sign In →"}
         </button>
 
+        {role !== "admin" && (
+          <>
+            <div className="auth-divider">
+              <span>or</span>
+            </div>
+
+            <GoogleSignInButton
+              role={role}
+              disabled={loading}
+              onLoadingChange={(isBusy) => setLoading(isBusy)}
+              onSuccess={(data) => {
+                if (data.sessionToken) {
+                  sessionStorage.setItem("swasthya_session_token", data.sessionToken);
+                }
+                const authedUser = data.user || { email: "", role };
+                didRestoreSessionRef.current = true;
+                setUserProfile(authedUser);
+                setRole(authedUser.role || role);
+                if (authedUser.email) {
+                  setEmail(authedUser.email);
+                }
+                setMessage(data.message || "Google sign-in successful!");
+                loadLiveData({ silent: true });
+                setScreen(
+                  shareLocationToken
+                    ? "phone-location-share"
+                    : (authedUser.role || role) === "worker"
+                      ? "worker-dashboard"
+                      : "member-dashboard"
+                );
+              }}
+              onError={(errMsg) => setMessage(errMsg)}
+            />
+          </>
+        )}
+
       </div>
 
     </div>
   );
 }
+
+  // ==========================================
+  // ADMIN DASHBOARD
+  // ==========================================
+
+  if (screen === "admin-dashboard") {
+    return (
+      <div className="worker-dashboard">
+        <nav className="worker-navbar">
+          <div className="worker-brand">
+            <div className="worker-brand-icon">🛡️</div>
+            <div>
+              <strong>Swasthya</strong>
+              <span>Admin</span>
+            </div>
+          </div>
+          <div className="worker-nav-actions">{renderAuthNavActions()}</div>
+        </nav>
+
+        <main className="worker-main">
+          {message && <div className="member-message">{message}</div>}
+          <AdminDashboardSection onNotify={(msg) => setMessage(msg)} />
+        </main>
+      </div>
+    );
+  }
 
   // ==========================================
   // OTP SCREEN
@@ -1584,7 +2075,7 @@ if (screen === "email") {
             </span>
 
             <h1>
-              Welcome back, <span>Health Worker</span>
+              Welcome back, <span>{userProfile?.name || "Health Worker"}</span>
             </h1>
 
             <p>
@@ -1596,10 +2087,108 @@ if (screen === "email") {
 
           <div className="worker-status">
             <span></span>
-            System Active
+            {systemStatus === "offline" ? "Backend Offline" : "System Active"}
           </div>
 
         </section>
+
+        {message && (
+          <div className="member-message">
+            {message}
+          </div>
+        )}
+
+        {workerView === "overview" ? (
+          <WorkerOperationsHub
+            activeId={workerActionPanel || "facilities"}
+            facilitiesCount={dashboardStats?.statistics?.facilitiesCount ?? facilities.length}
+            campsCount={dashboardStats?.statistics?.campsCount ?? campsList.length}
+            reportsCount={dashboardStats?.statistics?.reportsCount ?? reports.length}
+            pendingAppointmentsCount={
+              dashboardStats?.statistics?.pendingAppointmentsCount ??
+              appointments.filter((a) => a.status === "Pending").length
+            }
+            activeRegistrationsCount={
+              dashboardStats?.statistics?.campRegistrationsCount ??
+              campRegistrations.filter((r) => r.status === "Registered" || r.status === "Completed")
+                .length
+            }
+            openComplaintsCount={
+              dashboardStats?.statistics?.openComplaintsCount ??
+              feedbackComplaints.filter(
+                (fc) => !["Resolved", "Closed", "Withdrawn", "Rejected"].includes(fc.status)
+              ).length
+            }
+            educationCount={educationArticles.length}
+            awarenessCount={awarenessCampaigns.length}
+            onAddFacility={() => {
+              setWorkerActionPanel("facility");
+              setTimeout(() => {
+                document
+                  .getElementById("worker-sec-facility-form")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }, 50);
+            }}
+            onNavigate={(id) => {
+              if (id === "facilities") {
+                setWorkerActionPanel("facility");
+                setTimeout(() => {
+                  document
+                    .getElementById("worker-sec-facility-form")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 50);
+                return;
+              }
+              if (id === "camps") {
+                setWorkerActionPanel("camp");
+                setTimeout(() => {
+                  document
+                    .getElementById("worker-sec-facility-form")
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 50);
+                return;
+              }
+              if (id === "reports") {
+                setScreen("reports");
+                return;
+              }
+              setWorkerView(id);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+        ) : (
+          <div className="feature-view-bar">
+            <button
+              type="button"
+              className="feature-back-btn"
+              onClick={() => {
+                setWorkerView("overview");
+                loadLiveData({ silent: true });
+              }}
+            >
+              ← Back to Operations Overview
+            </button>
+            <div className="feature-switcher-pills">
+              {[
+                { id: "appointments", label: "Appointments" },
+                { id: "registrations", label: "Camp Registrations" },
+                { id: "feedback", label: "Complaints" },
+                { id: "education", label: "Education Library" },
+                { id: "emergency", label: "Emergency Info" },
+                { id: "awareness", label: "Awareness Campaigns" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`community-filter-pill ${workerView === tab.id ? "active" : ""}`}
+                  onClick={() => setWorkerView(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
 
         {/* STATISTICS */}
@@ -1614,7 +2203,7 @@ if (screen === "email") {
 
             <div>
               <span>Healthcare Facilities</span>
-              <strong>24</strong>
+              <strong>{dashboardStats?.statistics?.facilitiesCount ?? overview?.facilitiesCount ?? 0}</strong>
               <small>Registered facilities</small>
             </div>
 
@@ -1629,7 +2218,7 @@ if (screen === "email") {
 
             <div>
               <span>Health Camps</span>
-              <strong>12</strong>
+              <strong>{dashboardStats?.statistics?.campsCount ?? overview?.campsCount ?? 0}</strong>
               <small>Active / upcoming</small>
             </div>
 
@@ -1644,7 +2233,7 @@ if (screen === "email") {
 
             <div>
               <span>Community Reports</span>
-              <strong>186</strong>
+              <strong>{dashboardStats?.statistics?.reportsCount ?? overview?.reportsCount ?? 0}</strong>
               <small>Reports received</small>
             </div>
 
@@ -1659,7 +2248,7 @@ if (screen === "email") {
 
             <div>
               <span>Areas Covered</span>
-              <strong>18</strong>
+              <strong>{dashboardStats?.statistics?.areasCovered ?? overview?.areasCovered ?? 0}</strong>
               <small>Communities connected</small>
             </div>
 
@@ -1691,80 +2280,76 @@ if (screen === "email") {
                 </p>
               </div>
 
-              <button className="worker-view-btn">
-                View All
+              <button
+                className="worker-view-btn"
+                onClick={() => loadLiveData()}
+              >
+                Refresh
               </button>
 
             </div>
 
-
-            <div className="worker-report">
-
-              <div className="report-icon">
-                💧
-              </div>
-
-              <div className="report-info">
-                <strong>
-                  Water quality concern
-                </strong>
-
-                <span>
-                  Sathyamangalam · 2 hours ago
-                </span>
-              </div>
-
-              <span className="report-new">
-                New
-              </span>
-
-            </div>
-
-
-            <div className="worker-report">
-
-              <div className="report-icon">
-                🏥
-              </div>
-
-              <div className="report-info">
-                <strong>
-                  Medical camp request
-                </strong>
-
-                <span>
-                  Bhavani · 5 hours ago
-                </span>
-              </div>
-
-              <span className="report-new">
-                New
-              </span>
-
-            </div>
-
-
-            <div className="worker-report">
-
-              <div className="report-icon">
-                💊
-              </div>
-
-              <div className="report-info">
-                <strong>
-                  Medicine availability
-                </strong>
-
-                <span>
-                  Gobichettipalayam · Yesterday
-                </span>
-              </div>
-
-              <span className="report-reviewed">
-                Reviewed
-              </span>
-
-            </div>
+            {reports.length === 0 ? (
+              <p className="empty-state-inline">
+                No community reports submitted yet.
+              </p>
+            ) : (
+              reports.slice(0, 6).map((rep) => (
+                <div className="worker-report" key={rep.id}>
+                  <div className="report-icon">📋</div>
+                  <div className="report-info">
+                    <strong>{rep.title}</strong>
+                    <span>
+                      {rep.location} · {formatRelativeOrDate(rep.createdAt)}
+                    </span>
+                  </div>
+                  <div className="inline-row-actions">
+                    <span
+                      className={
+                        rep.status === "resolved" || rep.status === "reviewed"
+                          ? "report-reviewed"
+                          : "report-new"
+                      }
+                    >
+                      {rep.status}
+                    </span>
+                    {rep.status !== "resolved" && (
+                      <button
+                        type="button"
+                        className="mini-action-btn"
+                        onClick={async () => {
+                          try {
+                            await updateReportStatus(
+                              rep.id,
+                              rep.status === "new" ? "reviewed" : "resolved"
+                            );
+                            await loadLiveData({ silent: true });
+                          } catch (err) {
+                            setMessage(err.message);
+                          }
+                        }}
+                      >
+                        {rep.status === "new" ? "Review" : "Resolve"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="mini-action-btn danger"
+                      onClick={async () => {
+                        try {
+                          await deleteReport(rep.id);
+                          await loadLiveData({ silent: true });
+                        } catch (err) {
+                          setMessage(err.message);
+                        }
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
 
           </div>
 
@@ -1787,71 +2372,56 @@ if (screen === "email") {
                 </p>
               </div>
 
-              <button className="worker-view-btn">
-                View All
+              <button
+                className="worker-view-btn"
+                onClick={() =>
+                  setWorkerActionPanel(
+                    workerActionPanel === "camp" ? "" : "camp"
+                  )
+                }
+              >
+                + Add Camp
               </button>
 
             </div>
 
-
-            <div className="worker-camp">
-
-              <div className="camp-date">
-                <strong>18</strong>
-                <span>AUG</span>
-              </div>
-
-              <div className="camp-info">
-                <strong>
-                  General Health Check-up
-                </strong>
-
-                <span>
-                  📍 Community Hall · 9:00 AM
-                </span>
-              </div>
-
-            </div>
-
-
-            <div className="worker-camp">
-
-              <div className="camp-date">
-                <strong>22</strong>
-                <span>AUG</span>
-              </div>
-
-              <div className="camp-info">
-                <strong>
-                  Women's Health Camp
-                </strong>
-
-                <span>
-                  📍 Primary Health Centre · 10:30 AM
-                </span>
-              </div>
-
-            </div>
-
-
-            <div className="worker-camp">
-
-              <div className="camp-date">
-                <strong>27</strong>
-                <span>AUG</span>
-              </div>
-
-              <div className="camp-info">
-                <strong>
-                  Diabetes Screening
-                </strong>
-
-                <span>
-                  📍 Community Centre · 8:30 AM
-                </span>
-              </div>
-
-            </div>
+            {(dashboardStats?.upcomingCamps?.length ?? 0) === 0 ? (
+              <p className="empty-state-inline">
+                No upcoming health camps scheduled yet.
+              </p>
+            ) : (
+              dashboardStats.upcomingCamps.map((camp) => {
+                const { day, month } = formatCampDayMonth(camp.date);
+                return (
+                  <div className="worker-camp" key={camp.id}>
+                    <div className="camp-date">
+                      <strong>{day}</strong>
+                      <span>{month}</span>
+                    </div>
+                    <div className="camp-info" style={{ flex: 1 }}>
+                      <strong>{camp.title}</strong>
+                      <span>
+                        📍 {camp.location} · {camp.time}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="mini-action-btn danger"
+                      onClick={async () => {
+                        try {
+                          await deleteCamp(camp.id);
+                          await loadLiveData({ silent: true });
+                        } catch (err) {
+                          setMessage(err.message);
+                        }
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                );
+              })
+            )}
 
           </div>
 
@@ -1873,29 +2443,273 @@ if (screen === "email") {
 
           <div className="quick-buttons">
 
-            <button>
+            <button
+              onClick={() =>
+                setWorkerActionPanel(
+                  workerActionPanel === "facility" ? "" : "facility"
+                )
+              }
+            >
               <span>🏥</span>
               Add Facility
             </button>
 
-            <button>
+            <button
+              onClick={() =>
+                setWorkerActionPanel(
+                  workerActionPanel === "camp" ? "" : "camp"
+                )
+              }
+            >
               <span>🩺</span>
               Create Health Camp
             </button>
 
-            <button>
-              <span>📋</span>
-              Review Reports
+            <button onClick={() => setScreen("facilities")}>
+              <span>🏥</span>
+              Manage Facilities
             </button>
 
-            <button>
-              <span>📍</span>
-              Manage Communities
+            <button onClick={() => loadLiveData()}>
+              <span>🔄</span>
+              Refresh Live Data
             </button>
 
           </div>
 
+          {workerActionPanel === "facility" && (
+            <form
+              id="worker-sec-facility-form"
+              className="inline-crud-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const res = await createFacility(facilityForm);
+                  setMessage(res.message || "Facility added.");
+                  setFacilityForm({
+                    name: "",
+                    location: "",
+                    type: "PHC",
+                    phone: "",
+                    status: "Available",
+                    services: "",
+                    hours: "",
+                  });
+                  setWorkerActionPanel("");
+                  await loadLiveData({ silent: true });
+                } catch (err) {
+                  setMessage(err.message);
+                }
+              }}
+            >
+              <h3>Add Healthcare Facility</h3>
+              <div className="crud-grid">
+                <input
+                  className="auth-input"
+                  placeholder="Facility Name *"
+                  value={facilityForm.name}
+                  onChange={(e) =>
+                    setFacilityForm({ ...facilityForm, name: e.target.value })
+                  }
+                  required
+                />
+                <input
+                  className="auth-input"
+                  placeholder="Location / Area *"
+                  value={facilityForm.location}
+                  onChange={(e) =>
+                    setFacilityForm({ ...facilityForm, location: e.target.value })
+                  }
+                  required
+                />
+                <select
+                  className="auth-input"
+                  value={facilityForm.type}
+                  onChange={(e) =>
+                    setFacilityForm({ ...facilityForm, type: e.target.value })
+                  }
+                >
+                  <option value="PHC">PHC</option>
+                  <option value="Hospital">Hospital</option>
+                  <option value="CHC">CHC</option>
+                  <option value="Clinic">Clinic</option>
+                </select>
+                <input
+                  className="auth-input"
+                  placeholder="Phone Number *"
+                  value={facilityForm.phone}
+                  onChange={(e) =>
+                    setFacilityForm({ ...facilityForm, phone: e.target.value })
+                  }
+                  required
+                />
+                <input
+                  className="auth-input"
+                  placeholder="Services (e.g. Primary Care)"
+                  value={facilityForm.services}
+                  onChange={(e) =>
+                    setFacilityForm({ ...facilityForm, services: e.target.value })
+                  }
+                />
+                <input
+                  className="auth-input"
+                  placeholder="Hours (e.g. 9:00 AM - 5:00 PM)"
+                  value={facilityForm.hours}
+                  onChange={(e) =>
+                    setFacilityForm({ ...facilityForm, hours: e.target.value })
+                  }
+                />
+              </div>
+              <button type="submit" className="primary-button">
+                Save Facility →
+              </button>
+            </form>
+          )}
+
+          {workerActionPanel === "camp" && (
+            <form
+              className="inline-crud-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const res = await createCamp(campForm);
+                  setMessage(res.message || "Health camp created.");
+                  setCampForm({
+                    title: "",
+                    location: "",
+                    date: "",
+                    time: "",
+                    description: "",
+                    capacity: "",
+                  });
+                  setWorkerActionPanel("");
+                  await loadLiveData({ silent: true });
+                } catch (err) {
+                  setMessage(err.message);
+                }
+              }}
+            >
+              <h3>Create Health Camp</h3>
+              <div className="crud-grid">
+                <input
+                  className="auth-input"
+                  placeholder="Camp Title *"
+                  value={campForm.title}
+                  onChange={(e) =>
+                    setCampForm({ ...campForm, title: e.target.value })
+                  }
+                  required
+                />
+                <input
+                  className="auth-input"
+                  placeholder="Location *"
+                  value={campForm.location}
+                  onChange={(e) =>
+                    setCampForm({ ...campForm, location: e.target.value })
+                  }
+                  required
+                />
+                <input
+                  className="auth-input"
+                  type="date"
+                  value={campForm.date}
+                  onChange={(e) =>
+                    setCampForm({ ...campForm, date: e.target.value })
+                  }
+                  required
+                />
+                <input
+                  className="auth-input"
+                  placeholder="Time (e.g. 9:00 AM) *"
+                  value={campForm.time}
+                  onChange={(e) =>
+                    setCampForm({ ...campForm, time: e.target.value })
+                  }
+                  required
+                />
+                <input
+                  className="auth-input"
+                  type="number"
+                  min="1"
+                  placeholder="Capacity (optional)"
+                  value={campForm.capacity}
+                  onChange={(e) =>
+                    setCampForm({ ...campForm, capacity: e.target.value })
+                  }
+                />
+              </div>
+              <button type="submit" className="primary-button">
+                Schedule Camp →
+              </button>
+            </form>
+          )}
+
         </section>
+
+        {workerView !== "overview" && (
+          <section className="dedicated-feature-stage">
+            {workerView === "appointments" && (
+              <AppointmentsSection
+                role="worker"
+                facilities={facilities}
+                appointments={appointments}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {workerView === "registrations" && (
+              <CampRegistrationsSection
+                role="worker"
+                camps={campsList}
+                registrations={campRegistrations}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {workerView === "feedback" && (
+              <FeedbackComplaintsSection
+                role="worker"
+                facilities={facilities}
+                items={feedbackComplaints}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {workerView === "education" && (
+              <HealthEducationSection
+                articles={educationArticles}
+                loading={dataLoading}
+                error={dataError}
+                isOnline={isOnline}
+              />
+            )}
+            {workerView === "emergency" && (
+              <EmergencyAssistanceSection
+                role="worker"
+                isSignedIn={Boolean(userProfile)}
+                contacts={[]}
+                loading={dataLoading}
+                error={dataError}
+              />
+            )}
+            {workerView === "awareness" && (
+              <CommunityAwarenessSection
+                role="worker"
+                campaigns={awarenessCampaigns}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+          </section>
+        )}
 
       </main>
 
@@ -1910,6 +2724,25 @@ if (screen === "email") {
  if (screen === "member-dashboard") {
   return (
     <div className="member-dashboard">
+      {(networkBanner || !isOnline || waitingSw) && (
+        <div className={`offline-status-strip ${!isOnline ? "is-offline" : ""}`} role="status">
+          <span>
+            {networkBanner ||
+              (!isOnline
+                ? "Offline — Saved Health Education guides remain available; private features require internet."
+                : "New SwasthyaConnect version ready.")}
+          </span>
+          {waitingSw && (
+            <button
+              type="button"
+              className="community-btn-primary"
+              onClick={() => applyServiceWorkerUpdate(waitingSw)}
+            >
+              Update App
+            </button>
+          )}
+        </div>
+      )}
 
       {/* =========================
           NAVBAR
@@ -1987,11 +2820,10 @@ if (screen === "email") {
 
           <button
             className="member-notification"
-            onClick={() =>
-              setMessage("You have no new notifications.")
-            }
+            onClick={() => setShowNotifications((prev) => !prev)}
+            title="Notifications"
           >
-            🔔
+            🔔 {unreadCount > 0 ? `(${unreadCount})` : ""}
           </button>
 
           <button
@@ -2004,6 +2836,39 @@ if (screen === "email") {
         </div>
 
       </nav>
+
+      {showNotifications && (
+        <div className="notifications-drawer">
+          <div className="notifications-drawer-head">
+            <strong>Notifications</strong>
+            <button type="button" onClick={() => setShowNotifications(false)}>
+              ×
+            </button>
+          </div>
+          {notifications.length === 0 ? (
+            <p className="empty-state-inline">No notifications yet.</p>
+          ) : (
+            notifications.slice(0, 6).map((n) => (
+              <div
+                key={n.id}
+                className="notification-item"
+                onClick={async () => {
+                  try {
+                    await markNotificationRead(n.id);
+                    await loadLiveData({ silent: true });
+                  } catch {
+                    // ignore
+                  }
+                }}
+              >
+                <strong>{n.title}</strong>
+                <p>{n.message}</p>
+                <small>{formatRelativeOrDate(n.createdAt)}</small>
+              </div>
+            ))
+          )}
+        </div>
+      )}
 
 
       {/* =========================
@@ -2024,7 +2889,7 @@ if (screen === "email") {
             </span>
 
             <h1>
-              Your health, <span>connected.</span>
+              Welcome, <span>{userProfile?.name || "Member"}</span>
             </h1>
 
             <p>
@@ -2037,7 +2902,7 @@ if (screen === "email") {
 
           <div className="member-status">
             <span></span>
-            Account Active
+            {systemStatus === "offline" ? "Backend Offline" : "Account Active"}
           </div>
 
         </section>
@@ -2051,12 +2916,78 @@ if (screen === "email") {
           </div>
         )}
 
+        {memberView === "overview" ? (
+          <MemberServicesHub
+            activeId=""
+            appointments={appointments}
+            camps={campsList}
+            campRegistrations={campRegistrations}
+            timelineEvents={timelineEvents}
+            reminderCounts={reminderCounts}
+            feedbackComplaints={feedbackComplaints}
+            familyProfiles={familyProfiles}
+            familyInvitations={familyInvitations}
+            emergencyContactsCount={emergencyContacts.length}
+            educationCount={educationArticles.length}
+            awarenessCount={awarenessCampaigns.length}
+            vaultDocumentsCount={vaultDocuments.length}
+            onQuickNav={(target) => {
+              if (target === "notifications") {
+                setShowNotifications(true);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+                return;
+              }
+              document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            onNavigate={(id) => {
+              setMemberView(id);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
+        ) : (
+          <div className="feature-view-bar">
+            <button
+              type="button"
+              className="feature-back-btn"
+              onClick={() => {
+                setMemberView("overview");
+                loadLiveData({ silent: true });
+              }}
+            >
+              ← Back to Dashboard Overview
+            </button>
+            <div className="feature-switcher-pills">
+              {[
+                { id: "appointments", label: "Appointments" },
+                { id: "camps", label: "Health Camps" },
+                { id: "timeline", label: "Timeline" },
+                { id: "reminders", label: "Reminders" },
+                { id: "feedback", label: "Feedback" },
+                { id: "family", label: "Family Profiles" },
+                { id: "emergency", label: "Emergency" },
+                { id: "education", label: "Health Library" },
+                { id: "awareness", label: "Awareness" },
+                { id: "vault", label: "Document Vault" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`community-filter-pill ${memberView === tab.id ? "active" : ""}`}
+                  onClick={() => setMemberView(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
 
         {/* =========================
             STATISTICS
         ========================= */}
 
-        <section className="member-stats">
+        <section className="member-stats" id="member-overview-stats">
 
           <div className="member-stat-card">
 
@@ -2068,7 +2999,7 @@ if (screen === "email") {
 
               <span>Nearby Facilities</span>
 
-              <strong>24</strong>
+              <strong>{dashboardStats?.statistics?.facilitiesCount ?? overview?.facilitiesCount ?? 0}</strong>
 
               <small>
                 Healthcare services
@@ -2089,7 +3020,7 @@ if (screen === "email") {
 
               <span>Health Camps</span>
 
-              <strong>12</strong>
+              <strong>{dashboardStats?.statistics?.campsCount ?? overview?.campsCount ?? 0}</strong>
 
               <small>
                 Available camps
@@ -2110,7 +3041,7 @@ if (screen === "email") {
 
               <span>My Reports</span>
 
-              <strong>02</strong>
+              <strong>{dashboardStats?.statistics?.myReportsCount ?? 0}</strong>
 
               <small>
                 Submitted reports
@@ -2131,7 +3062,7 @@ if (screen === "email") {
 
               <span>Health Records</span>
 
-              <strong>03</strong>
+              <strong>{dashboardStats?.statistics?.myHealthRecordsCount ?? 0}</strong>
 
               <small>
                 Saved records
@@ -2176,12 +3107,12 @@ if (screen === "email") {
               <button
                 className="member-view-btn"
                 onClick={() =>
-                  setMessage(
-                    "Health records module selected."
+                  setMemberActionPanel(
+                    memberActionPanel === "record" ? "" : "record"
                   )
                 }
               >
-                View →
+                + Add Record
               </button>
 
             </div>
@@ -2200,7 +3131,7 @@ if (screen === "email") {
                 </span>
 
                 <strong>
-                  01
+                  {dashboardStats?.statistics?.myConcernsCount ?? 0}
                 </strong>
 
               </div>
@@ -2217,7 +3148,7 @@ if (screen === "email") {
                 </span>
 
                 <strong>
-                  03
+                  {dashboardStats?.statistics?.myMeasurementsCount ?? 0}
                 </strong>
 
               </div>
@@ -2234,7 +3165,7 @@ if (screen === "email") {
                 </span>
 
                 <strong>
-                  02
+                  {dashboardStats?.statistics?.myMedicationsCount ?? 0}
                 </strong>
 
               </div>
@@ -2251,12 +3182,42 @@ if (screen === "email") {
                 </span>
 
                 <strong>
-                  02
+                  {dashboardStats?.statistics?.myReportsCount ?? 0}
                 </strong>
 
               </div>
 
             </div>
+
+            {healthRecords.length > 0 && (
+              <div className="member-records-list">
+                {healthRecords.slice(0, 4).map((hr) => (
+                  <div className="worker-report" key={hr.id}>
+                    <div className="report-info">
+                      <strong>{hr.title}</strong>
+                      <span>
+                        {hr.type} {hr.value ? `· ${hr.value}` : ""} ·{" "}
+                        {formatRelativeOrDate(hr.createdAt)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="mini-action-btn danger"
+                      onClick={async () => {
+                        try {
+                          await deleteHealthRecord(hr.id);
+                          await loadLiveData({ silent: true });
+                        } catch (err) {
+                          setMessage(err.message);
+                        }
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
           </div>
 
@@ -2319,24 +3280,22 @@ if (screen === "email") {
             <button
               className="member-action"
               onClick={() =>
-                setMessage(
-                  "Health Camps module selected."
-                )
+                setScreen("swasthya-ai")
               }
             >
 
               <div className="member-action-icon">
-                🩺
+                ✨
               </div>
 
               <div>
 
                 <strong>
-                  Health Camps
+                  Ask Swasthya AI
                 </strong>
 
                 <small>
-                  Discover upcoming health camps
+                  Get multilingual health guidance
                 </small>
 
               </div>
@@ -2351,8 +3310,8 @@ if (screen === "email") {
             <button
               className="member-action"
               onClick={() =>
-                setMessage(
-                  "Report submission module selected."
+                setMemberActionPanel(
+                  memberActionPanel === "report" ? "" : "report"
                 )
               }
             >
@@ -2368,7 +3327,7 @@ if (screen === "email") {
                 </strong>
 
                 <small>
-                  Report a health concern
+                  Report a community health concern
                 </small>
 
               </div>
@@ -2383,24 +3342,24 @@ if (screen === "email") {
             <button
               className="member-action"
               onClick={() =>
-                setMessage(
-                  "My Reports module selected."
+                setMemberActionPanel(
+                  memberActionPanel === "record" ? "" : "record"
                 )
               }
             >
 
               <div className="member-action-icon">
-                📊
+                ❤️
               </div>
 
               <div>
 
                 <strong>
-                  My Reports
+                  Add Health Record
                 </strong>
 
                 <small>
-                  Track your submitted reports
+                  Save a measurement, concern or medication
                 </small>
 
               </div>
@@ -2415,6 +3374,308 @@ if (screen === "email") {
 
         </section>
 
+        {memberActionPanel === "report" && (
+          <form
+            className="inline-crud-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const res = await createReport(reportForm);
+                setMessage(res.message || "Report submitted.");
+                setReportForm({
+                  title: "",
+                  location: "",
+                  category: "concern",
+                  description: "",
+                });
+                setMemberActionPanel("");
+                await loadLiveData({ silent: true });
+              } catch (err) {
+                setMessage(err.message);
+              }
+            }}
+          >
+            <h3>Submit Community Health Report</h3>
+            <div className="crud-grid">
+              <input
+                className="auth-input"
+                placeholder="Concern Title *"
+                value={reportForm.title}
+                onChange={(e) =>
+                  setReportForm({ ...reportForm, title: e.target.value })
+                }
+                required
+              />
+              <input
+                className="auth-input"
+                placeholder="Area / Location *"
+                value={reportForm.location}
+                onChange={(e) =>
+                  setReportForm({ ...reportForm, location: e.target.value })
+                }
+                required
+              />
+              <input
+                className="auth-input"
+                placeholder="Description"
+                value={reportForm.description}
+                onChange={(e) =>
+                  setReportForm({ ...reportForm, description: e.target.value })
+                }
+              />
+            </div>
+            <button type="submit" className="primary-button">
+              Submit Report →
+            </button>
+          </form>
+        )}
+
+        {memberActionPanel === "record" && (
+          <form
+            className="inline-crud-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const res = await createHealthRecord(recordForm);
+                setMessage(res.message || "Health record saved.");
+                setRecordForm({
+                  type: "measurement",
+                  title: "",
+                  value: "",
+                  notes: "",
+                });
+                setMemberActionPanel("");
+                await loadLiveData({ silent: true });
+              } catch (err) {
+                setMessage(err.message);
+              }
+            }}
+          >
+            <h3>Add Personal Health Record</h3>
+            <div className="crud-grid">
+              <select
+                className="auth-input"
+                value={recordForm.type}
+                onChange={(e) =>
+                  setRecordForm({ ...recordForm, type: e.target.value })
+                }
+              >
+                <option value="measurement">Measurement</option>
+                <option value="concern">Health Concern</option>
+                <option value="medication">Medication</option>
+              </select>
+              <input
+                className="auth-input"
+                placeholder="Title (e.g. Blood Pressure) *"
+                value={recordForm.title}
+                onChange={(e) =>
+                  setRecordForm({ ...recordForm, title: e.target.value })
+                }
+                required
+              />
+              <input
+                className="auth-input"
+                placeholder="Value (e.g. 120/80 mmHg)"
+                value={recordForm.value}
+                onChange={(e) =>
+                  setRecordForm({ ...recordForm, value: e.target.value })
+                }
+              />
+            </div>
+            <button type="submit" className="primary-button">
+              Save Record →
+            </button>
+          </form>
+        )}
+
+
+        {memberView === "overview" ? (
+          <section className="member-recent-summary-grid" id="member-recent-activity">
+            <div className="summary-digest-card">
+              <div className="summary-digest-head">
+                <h3>Recent Health Activity</h3>
+                <button
+                  type="button"
+                  className="community-btn-ghost"
+                  onClick={() => setMemberView("timeline")}
+                >
+                  Open Timeline →
+                </button>
+              </div>
+              {timelineEvents.length === 0 ? (
+                <p className="community-hint-text">
+                  No recent healthcare events recorded yet.
+                </p>
+              ) : (
+                <ul className="summary-digest-list">
+                  {timelineEvents.slice(0, 3).map((ev) => (
+                    <li key={ev.id}>
+                      <strong>{ev.title}</strong>
+                      <span>
+                        {ev.eventLabel}
+                        {ev.recordedAt
+                          ? ` • ${new Date(ev.recordedAt).toLocaleDateString()}`
+                          : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="summary-digest-card">
+              <div className="summary-digest-head">
+                <h3>Upcoming &amp; Overdue Reminders</h3>
+                <button
+                  type="button"
+                  className="community-btn-ghost"
+                  onClick={() => setMemberView("reminders")}
+                >
+                  Open Reminders →
+                </button>
+              </div>
+              {remindersList.filter((r) => r.status === "scheduled").length === 0 ? (
+                <p className="community-hint-text">
+                  No active reminders scheduled.
+                </p>
+              ) : (
+                <ul className="summary-digest-list">
+                  {remindersList
+                    .filter((r) => r.status === "scheduled")
+                    .slice(0, 3)
+                    .map((rem) => {
+                      const overdue = new Date(rem.dueAt).getTime() < Date.now();
+                      return (
+                        <li key={rem.id}>
+                          <strong>{rem.title}</strong>
+                          <span className={overdue ? "dob-needs-correction" : ""}>
+                            {overdue ? "Overdue • " : "Due • "}
+                            {new Date(rem.dueAt).toLocaleString([], {
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        </li>
+                      );
+                    })}
+                </ul>
+              )}
+            </div>
+          </section>
+        ) : (
+          <section className="dedicated-feature-stage">
+            {memberView === "appointments" && (
+              <AppointmentsSection
+                role="member"
+                facilities={facilities}
+                appointments={appointments}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {memberView === "camps" && (
+              <CampRegistrationsSection
+                role="member"
+                camps={campsList}
+                registrations={campRegistrations}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {memberView === "timeline" && (
+              <HealthTimelineSection
+                events={timelineEvents}
+                loading={dataLoading}
+                error={dataError}
+                onViewSource={(ev) => {
+                  if (ev.sourceCollection === "reports") setScreen("reports");
+                  else if (ev.sourceCollection === "health_records") {
+                    setMemberView("overview");
+                    setMemberActionPanel("record");
+                  }
+                }}
+              />
+            )}
+            {memberView === "reminders" && (
+              <HealthRemindersSection
+                reminders={remindersList}
+                counts={reminderCounts}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {memberView === "feedback" && (
+              <FeedbackComplaintsSection
+                role="member"
+                facilities={facilities}
+                items={feedbackComplaints}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {memberView === "family" && (
+              <FamilyProfilesSection
+                profiles={familyProfiles}
+                invitations={familyInvitations}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {memberView === "emergency" && (
+              <EmergencyAssistanceSection
+                role="member"
+                isSignedIn={Boolean(userProfile)}
+                contacts={emergencyContacts}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {memberView === "education" && (
+              <HealthEducationSection
+                articles={educationArticles}
+                loading={dataLoading}
+                error={dataError}
+                isOnline={isOnline}
+              />
+            )}
+            {memberView === "awareness" && (
+              <CommunityAwarenessSection
+                role="member"
+                campaigns={awarenessCampaigns}
+                myRegistrations={myCampaignRegistrations}
+                loading={dataLoading}
+                error={dataError}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {memberView === "vault" && (
+              <MedicalDocumentVaultSection
+                documents={vaultDocuments}
+                usage={vaultUsage}
+                loading={dataLoading}
+                error={dataError}
+                isOnline={isOnline}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+          </section>
+        )}
 
         {/* =========================
             EXPLORE

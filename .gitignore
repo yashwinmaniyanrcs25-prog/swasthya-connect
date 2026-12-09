@@ -32,3 +32,11 @@ Server/users.json
 *.db
 *.sqlite
 *.sqlite3
+
+# OpenStreetMap raw PBF extracts (never commit large binary extracts)
+*.osm.pbf
+Server/data/*.osm.pbf
+
+# Private encrypted medical document vault & metadata
+Server/private/
+Server/data/medical_documents.json

@@ -1,0 +1,99 @@
+.phone-share-page {
+  min-height: 100vh;
+  padding: 24px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 15% 15%, rgba(53, 235, 150, 0.14), transparent 35%),
+    #07110e;
+  color: #ffffff;
+}
+
+.phone-share-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 28px 24px;
+  border-radius: 22px;
+  background: rgba(11, 27, 22, 0.94);
+  border: 1px solid rgba(53, 235, 150, 0.25);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.phone-share-badge {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(53, 235, 150, 0.14);
+  color: #35eb96;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  margin-bottom: 12px;
+}
+
+.phone-share-card h1 {
+  margin: 0 0 14px;
+  font-size: 24px;
+  color: #ffffff;
+}
+
+.phone-share-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+.phone-share-account {
+  margin: 0;
+  color: #99f6e4;
+}
+
+.phone-share-status {
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(20, 184, 166, 0.12);
+  border: 1px solid rgba(20, 184, 166, 0.30);
+  color: #e2fef2;
+}
+
+.phone-share-accuracy {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #35eb96;
+}
+
+.phone-share-alert.error {
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fecaca;
+}
+
+.phone-share-privacy {
+  margin: 0;
+  font-size: 12.5px;
+  color: #91a59d;
+}
+
+.phone-share-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.phone-share-cancel-btn {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 600;
+}

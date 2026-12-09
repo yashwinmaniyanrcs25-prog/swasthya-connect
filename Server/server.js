@@ -6,16 +6,44 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { screenEmergency } from "./services/emergencyScreening.js";
+import { detectConversationLanguage } from "./services/languageDetection.js";
 import {
   AiServiceError,
   generateHealthGuidance,
   getGroqConfig,
 } from "./services/groqService.js";
 import { createAiRateLimiter } from "./middleware/rateLimit.js";
+import { createSessionToken, validateProductionSessionSecret } from "./services/sessionService.js";
+import {
+  authenticateGoogleUser,
+  GoogleAuthError,
+  isAllowedWorkerEmail,
+  verifyGoogleIdToken,
+} from "./services/googleAuthService.js";
+import dataRoutes from "./routes/dataRoutes.js";
+import nearbyRoutes from "./routes/nearbyRoutes.js";
+import locationBridgeRoutes from "./routes/locationBridgeRoutes.js";
+import communityRoutes from "./routes/communityRoutes.js";
+import phase2Routes from "./routes/phase2Routes.js";
+import phase3Routes from "./routes/phase3Routes.js";
+import phase6Routes from "./routes/phase6Routes.js";
+import phase7Routes from "./routes/phase7Routes.js";
+import phase8Routes from "./routes/phase8Routes.js";
+import { validateProductionVaultKey } from "./services/vaultCryptoService.js";
+import { ensureDataFiles } from "./services/dataStore.js";
+import { requireAuth, requireRole } from "./middleware/authMiddleware.js";
 
 dotenv.config();
 
 const app = express();
+app.disable("x-powered-by");
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
 
 
 // ==========================================
@@ -24,14 +52,19 @@ const app = express();
 
 const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:5173",
+  "http://localhost:5174",
   "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174",
   "http://localhost:4173",
   "http://127.0.0.1:4173",
+  "http://localhost:5000",
+  "http://127.0.0.1:5000",
 ];
 
 function getAllowedOrigins() {
   const configured = [
     process.env.FRONTEND_URL || "",
+    process.env.TUNNEL_ORIGIN || "",
     ...(process.env.ALLOWED_ORIGINS || "").split(","),
   ]
     .map((origin) => origin.trim().replace(/\/+$/, ""))
@@ -54,8 +87,8 @@ app.use(
       }
       return callback(new Error("Origin not allowed by CORS"));
     },
-    methods: ["GET", "POST", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
   })
 );
 
@@ -95,6 +128,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const usersFile = path.join(__dirname, "users.json");
 const facilitiesFile = path.join(__dirname, "facilities.json");
+
+ensureDataFiles();
+app.use("/api", dataRoutes);
+app.use("/api", nearbyRoutes);
+app.use("/api", locationBridgeRoutes);
+app.use("/api", communityRoutes);
+app.use("/api", phase2Routes);
+app.use("/api", phase3Routes);
+app.use("/api", phase6Routes);
+app.use("/api", phase7Routes);
+app.use("/api", phase8Routes);
 
 
 
@@ -284,13 +328,13 @@ app.post("/register", async (req, res) => {
 
         if (
             role === "worker" &&
-            !normalizedEmail.endsWith("@bitsync.in")
+            !isAllowedWorkerEmail(normalizedEmail)
         ) {
 
             return res.status(400).json({
                 success: false,
                 message:
-                    "Health Workers must use a @bitsync.in email."
+                    "Health Workers must use a @bitsathy.ac.in email."
             });
 
         }
@@ -368,6 +412,15 @@ app.post("/register", async (req, res) => {
 
             role:
                 role,
+
+            accountStatus: "active",
+
+            ...(role === "worker"
+              ? {
+                  approvalStatus:
+                    process.env.WORKER_REQUIRE_APPROVAL === "true" ? "pending" : "approved",
+                }
+              : {}),
 
             createdAt:
                 new Date().toISOString()
@@ -527,10 +580,43 @@ app.post("/login", async (req, res) => {
 
         }
 
+        if (user.accountStatus === "deactivated") {
+            return res.status(403).json({
+                success: false,
+                message: "This account has been deactivated by an administrator.",
+            });
+        }
+
+        if (
+            user.role === "worker" &&
+            (user.approvalStatus === "pending" || user.approvalStatus === "rejected")
+        ) {
+            return res.status(403).json({
+                success: false,
+                message:
+                    user.approvalStatus === "rejected"
+                        ? `Your Health Worker application was rejected.${user.rejectionReason ? ` Reason: ${user.rejectionReason}` : ""}`
+                        : "Your Health Worker account is pending administrator approval.",
+            });
+        }
+
 
         // --------------------------------------
         // CHECK PASSWORD
         // --------------------------------------
+
+        if (!user.password) {
+
+            return res.status(401).json({
+
+                success: false,
+
+                message:
+                    "This account uses Google Sign-In. Please click Continue with Google."
+
+            });
+
+        }
 
         const passwordMatch =
             await bcrypt.compare(
@@ -565,12 +651,16 @@ app.post("/login", async (req, res) => {
         console.log("--------------------------------");
 
 
+        const sessionToken = createSessionToken(user);
+
         return res.json({
 
             success: true,
 
             message:
                 "Login successful.",
+
+            sessionToken,
 
             user: {
 
@@ -584,7 +674,10 @@ app.post("/login", async (req, res) => {
                     user.email,
 
                 role:
-                    user.role
+                    user.role,
+
+                authProvider:
+                    user.authProvider || "local"
 
             }
 
@@ -614,13 +707,98 @@ app.post("/login", async (req, res) => {
 
 
 // ==========================================
+// GOOGLE SIGN-IN AUTHENTICATION
+// ==========================================
+
+app.post("/auth/google", async (req, res) => {
+  try {
+    // CSRF protection: require explicit custom request header or allowed origin
+    const requestedWith = (req.headers["x-requested-with"] || "").toString();
+    const originHeader = (req.headers.origin || "").toString().replace(/\/+$/, "");
+    if (requestedWith !== "XMLHttpRequest" && (!originHeader || !allowedOrigins.has(originHeader))) {
+      return res.status(403).json({
+        success: false,
+        code: "CSRF_CHECK_FAILED",
+        message: "Missing required security header for authentication request.",
+      });
+    }
+
+    const { idToken, role } = req.body || {};
+
+    if (typeof idToken !== "string" || !idToken.trim()) {
+      return res.status(400).json({
+        success: false,
+        code: "MISSING_ID_TOKEN",
+        message: "Google ID token is required.",
+      });
+    }
+
+    if (role !== "member" && role !== "worker") {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_ROLE",
+        message: "Please select a valid role (member or worker).",
+      });
+    }
+
+    const verifiedPayload = await verifyGoogleIdToken(idToken);
+    const { isNewUser, user } = authenticateGoogleUser({
+      payload: verifiedPayload,
+      role,
+      getUsers,
+      saveUsers,
+    });
+
+    const sessionToken = createSessionToken(user);
+
+    return res.status(isNewUser ? 201 : 200).json({
+      success: true,
+      isNewUser,
+      message: isNewUser
+        ? "Google account registered and signed in successfully."
+        : "Google sign-in successful.",
+      sessionToken,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        authProvider: user.authProvider || "google",
+      },
+    });
+  } catch (error) {
+    if (error instanceof GoogleAuthError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+    }
+
+    console.error("GOOGLE AUTH ERROR:", error?.name || "UnknownError");
+    return res.status(500).json({
+      success: false,
+      code: "GOOGLE_AUTH_FAILED",
+      message: "Unable to complete Google Sign-In right now.",
+    });
+  }
+});
+
+app.post("/auth/logout", (req, res) => {
+  return res.json({
+    success: true,
+    message: "Signed out successfully.",
+  });
+});
+
+// ==========================================
 // GET USERS
 // ==========================================
 // Used by the Health Worker dashboard
 // to see registered community members.
 // ==========================================
 
-app.get("/users", (req, res) => {
+app.get("/users", requireAuth, requireRole("worker"), (req, res) => {
 
     try {
 
@@ -906,17 +1084,28 @@ app.post("/ai/chat", aiRateLimiter, async (req, res) => {
         .map((item) => ({
           role: item.role,
           content: item.content.trim().slice(0, MAX_HISTORY_ITEM_CHARS),
+          ...(typeof item.responseType === "string"
+            ? { responseType: item.responseType }
+            : {}),
+          ...(typeof item.language === "string"
+            ? { language: item.language }
+            : {}),
         }));
     }
 
+    const detectedLang = detectConversationLanguage(trimmedMessage, sanitizedHistory);
+
     // 1. Deterministic emergency screening BEFORE any Groq request
-    const emergencyCheck = screenEmergency(trimmedMessage);
+    const emergencyCheck = screenEmergency(trimmedMessage, detectedLang.language);
     if (emergencyCheck.isEmergency) {
       return res.json({
         success: true,
         emergency: true,
+        language: detectedLang.language,
+        language_label: detectedLang.label,
         emergency_info: emergencyCheck,
         reply: {
+          response_type: "medical_guidance",
           summary: emergencyCheck.message,
           possible_explanations: [],
           warning_signs: [emergencyCheck.title],
@@ -933,11 +1122,14 @@ app.post("/ai/chat", aiRateLimiter, async (req, res) => {
     const reply = await generateHealthGuidance({
       message: trimmedMessage,
       history: sanitizedHistory,
+      detectedLanguage: detectedLang,
     });
 
     return res.json({
       success: true,
       emergency: false,
+      language: detectedLang.language,
+      language_label: detectedLang.label,
       reply,
     });
   } catch (error) {
@@ -959,12 +1151,33 @@ app.post("/ai/chat", aiRateLimiter, async (req, res) => {
 });
 
 // ==========================================
-// START SERVER
+// HEALTH CHECK & START SERVER
 // ==========================================
+
+app.get("/health", (req, res) => {
+  res.json({
+    success: true,
+    status: "ok",
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
 
 const PORT = Number(process.env.PORT) || 5000;
 
-app.listen(PORT, () => {
+const sessionCheck = validateProductionSessionSecret(process.env);
+if (!sessionCheck.valid) {
+  console.error(`STARTUP ERROR: ${sessionCheck.reason}`);
+  process.exit(1);
+}
+
+const vaultKeyCheck = validateProductionVaultKey(process.env);
+if (!vaultKeyCheck.valid) {
+  console.error(`STARTUP ERROR: ${vaultKeyCheck.reason}`);
+  process.exit(1);
+}
+
+const server = app.listen(PORT, () => {
     const aiConfig = getGroqConfig();
 
     console.log("");
@@ -984,3 +1197,14 @@ app.listen(PORT, () => {
     console.log("");
 
 });
+
+function shutdownGracefully(signal) {
+  console.log(`\nReceived ${signal}. Closing SwasthyaConnect server...`);
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+
+process.on("SIGINT", () => shutdownGracefully("SIGINT"));
+process.on("SIGTERM", () => shutdownGracefully("SIGTERM"));

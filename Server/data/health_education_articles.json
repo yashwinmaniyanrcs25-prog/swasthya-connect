@@ -1,0 +1,378 @@
+[
+  {
+    "id": "edu-firstaid-emergency",
+    "category": "First Aid and Emergency Awareness",
+    "featured": true,
+    "sourceOrganization": "Ministry of Health and Family Welfare (MoHFW), India & WHO",
+    "referenceLinks": [
+      { "label": "WHO Emergency Care", "url": "https://www.who.int/health-topics/emergency-care" },
+      { "label": "MoHFW India", "url": "https://www.mohfw.gov.in/" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "Recognizing Medical Emergencies & Calling 112",
+        "shortDescription": "Learn key warning signs that require immediate emergency care and how to act without delay.",
+        "content": [
+          "Knowing when to seek immediate emergency care can save lives. Warning signs such as sudden chest pain or pressure, severe difficulty breathing, sudden weakness or numbness on one side of the face or body, slurred speech, uncontrolled bleeding, seizures, or loss of consciousness require urgent medical attention.",
+          "In India, 112 is the unified emergency response number. If someone experiences these symptoms, call 112 immediately or reach the nearest emergency department rather than waiting to see if symptoms improve.",
+          "While waiting for help, keep the person calm and safe, avoid giving food or liquids to someone who is drowsy or unconscious, and share clear landmark details with responders."
+        ],
+        "keyTakeaways": [
+          "Call 112 immediately for chest pain, severe breathing trouble, stroke signs, or unconsciousness.",
+          "Do not delay calling emergency services while searching online.",
+          "Never give food or water to an unconscious or semi-conscious person."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "அவசர மருத்துவ அறிகுறிகளை அறிதல் மற்றும் 112 அழைப்பு",
+        "shortDescription": "உடனடி அவசர சிகிச்சை தேவைப்படும் முக்கிய அறிகுறிகள் மற்றும் தாமதமின்றி செயல்படும் முறை.",
+        "content": [
+          "அவசர மருத்துவ உதவி எப்போது தேவை என்பதை அறிவது உயிரைக் காக்க உதவும். திடீர் மார்பு வலி, கடுமையான மூச்சுத் திணறல், முகம் அல்லது உடலின் ஒரு பக்கத்தில் திடீர் பலவீனம், பேச்சு குழறுதல், நிற்காத இரத்தப்போக்கு, வலிப்பு அல்லது மயக்கம் ஆகியவை உடனடி அவசர சிகிச்சை தேவைப்படும் அறிகுறிகளாகும்.",
+          "இந்தியாவில் 112 என்பது ஒருங்கிணைந்த அவசர உதவி எண்ணாகும். இத்தகைய அறிகுறிகள் தென்பட்டால் தாமதிக்காமல் உடனடியாக 112 என்ற எண்ணை அழைக்கவும் அல்லது அருகிலுள்ள அவசர சிகிச்சைப் பிரிவுக்குச் செல்லவும்.",
+          "உதவி வரும் வரை நோயாளியை அமைதியாகவும் பாதுகாப்பாகவும் வைத்திருக்கவும். மயக்க நிலையில் உள்ளவர்களுக்கு தண்ணீர் அல்லது உணவு கொடுக்க வேண்டாம்."
+        ],
+        "keyTakeaways": [
+          "மார்பு வலி, மூச்சுத் திணறல், பக்கவாத அறிகுறிகள் அல்லது மயக்கத்திற்கு உடனே 112 அழைக்கவும்.",
+          "அவசர நிலையில் இணையத்தில் தேடிக் கொண்டு நேரத்தை வீணாக்காதீர்கள்.",
+          "மயக்க நிலையில் உள்ளவர்களுக்கு உணவு அல்லது தண்ணீர் கொடுக்கக் கூடாது."
+        ]
+      }
+    }
+  },
+  {
+    "id": "edu-general-hydration",
+    "category": "General Health",
+    "featured": true,
+    "sourceOrganization": "World Health Organization (WHO) & MoHFW India",
+    "referenceLinks": [
+      { "label": "WHO Heat and Health", "url": "https://www.who.int/news-room/fact-sheets/detail/climate-change-heat-and-health" },
+      { "label": "MoHFW India", "url": "https://www.mohfw.gov.in/" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "Safe Hydration & Preventing Heat-Related Illness",
+        "shortDescription": "Practical ways to stay hydrated and recognize early signs of heat exhaustion.",
+        "content": [
+          "Hot weather and physical exertion increase fluid loss through sweat. Drinking clean, safe water regularly throughout the day—even before feeling thirsty—helps maintain normal body temperature and organ function.",
+          "Early signs of heat exhaustion include heavy sweating, dizziness, headache, muscle cramps, and unusual tiredness. Moving to a shaded or cool area, loosening tight clothing, and sipping water or oral rehydration solution (ORS) can help mild cases.",
+          "If a person develops a high body temperature with confusion, hot dry skin, or stops sweating, treat it as a medical emergency and seek immediate care."
+        ],
+        "keyTakeaways": [
+          "Drink clean water regularly during warm weather.",
+          "Rest in shade and use ORS for mild dehydration or heat exhaustion.",
+          "Seek emergency care immediately if confusion or fainting occurs."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "உடல் நீர்ச்சத்து பாதுகாப்பு மற்றும் வெப்பத் தாக்க தடுப்பு",
+        "shortDescription": "வெயில் காலத்தில் நீர்ச்சத்தை தக்கவைப்பது மற்றும் வெப்பச் சோர்வின் ஆரம்ப அறிகுறிகள்.",
+        "content": [
+          "அதிக வெப்பம் மற்றும் உடல் உழைப்பின்போது வியர்வை மூலம் உடலில் இருந்து நீர் வெளியேறும். தாகம் எடுப்பதற்கு முன்பே சுத்தமான குடிநீரை சீரான இடைவெளியில் குடிப்பது உடல் வெப்பநிலையைச் சமமாக வைத்திருக்க உதவும்.",
+          "அதிக வியர்வை, தலைசுற்றல், தலைவலி, தசைப்பிடிப்பு மற்றும் சோர்வாக உணர்தல் ஆகியவை வெப்பச் சோர்வின் ஆரம்ப அறிகுறிகளாகும். நிழலான குளிர்ந்த இடத்தில் ஓய்வெடுத்து, தண்ணீர் அல்லது ORS கரைசல் அருந்துவது உதவும்.",
+          "குழப்பம், மயக்கம் அல்லது மிக அதிக உடல் வெப்பம் ஏற்பட்டால் உடனடியாக மருத்துவ உதவியை நாடவும்."
+        ],
+        "keyTakeaways": [
+          "வெயில் நேரங்களில் சுத்தமான நீரை அடிக்கடி பருகவும்.",
+          "வெப்பச் சோர்வு ஏற்பட்டால் நிழலில் ஓய்வெடுத்து ORS கரைசல் குடிக்கவும்.",
+          "மயக்கம் அல்லது குழப்பம் ஏற்பட்டால் உடனே மருத்துவமனைக்குச் செல்லவும்."
+        ]
+      }
+    }
+  },
+  {
+    "id": "edu-nutrition-balanced",
+    "category": "Nutrition",
+    "featured": false,
+    "sourceOrganization": "ICMR – National Institute of Nutrition (NIN) & WHO",
+    "referenceLinks": [
+      { "label": "ICMR-NIN Dietary Guidelines", "url": "https://www.nin.res.in/" },
+      { "label": "WHO Healthy Diet", "url": "https://www.who.int/news-room/fact-sheets/detail/healthy-diet" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "Balanced Daily Nutrition for Community Families",
+        "shortDescription": "Building everyday meals with whole grains, pulses, vegetables, fruits, and safe fats.",
+        "content": [
+          "A balanced diet supplies the energy, protein, vitamins, and minerals needed for growth, immunity, and daily activity. Combining whole grains or millets with pulses, seasonal vegetables, and fresh fruits provides broad nutrition.",
+          "Limiting excess salt, added sugar, and ultra-processed fried snacks helps lower long-term risks of high blood pressure and metabolic conditions.",
+          "Individuals with specific medical conditions such as diabetes, kidney disease, or pregnancy should consult a qualified clinician or dietitian for tailored meal guidance."
+        ],
+        "keyTakeaways": [
+          "Include diverse whole grains, millets, pulses, and seasonal produce daily.",
+          "Reduce excess salt, sugary drinks, and deep-fried processed foods.",
+          "Seek professional guidance for condition-specific dietary needs."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "குடும்பத்திற்கான சத்தான சமச்சீர் உணவு முறை",
+        "shortDescription": "தானியங்கள், பருப்பு வகைகள், காய்கறிகள் மற்றும் பழங்களுடன் அன்றாட உணவை அமைத்தல்.",
+        "content": [
+          "சமச்சீர் உணவு உடலின் வளர்ச்சி, நோய் எதிர்ப்பு சக்தி மற்றும் அன்றாட ஆற்றலுக்குத் தேவையான சத்துக்களை வழங்குகிறது. முழு தானியங்கள், சிறுதானியங்கள், பருப்பு வகைகள், பருவகால காய்கறிகள் மற்றும் பழங்களை உணவில் சேர்ப்பது நல்லது.",
+          "அதிக உப்பு, சர்க்கரை மற்றும் பதப்படுத்தப்பட்ட எண்ணெய் பலகாரங்களைக் குறைப்பது இரத்த அழுத்தம் மற்றும் சர்க்கரை நோய் அபாயத்தைக் குறைக்க உதவும்.",
+          "நீரிழிவு, சிறுநீரகப் பிரச்சினை அல்லது கர்ப்பகாலம் போன்ற சிறப்பு நிலைகளில் மருத்துவரின் உணவு ஆலோசனையைப் பெறவும்."
+        ],
+        "keyTakeaways": [
+          "தினசரி உணவில் சிறுதானியங்கள், பருப்பு, காய்கறிகள் மற்றும் பழங்களைச் சேர்க்கவும்.",
+          "அதிக உப்பு மற்றும் சர்க்கரை பானங்களைத் தவிர்க்கவும்.",
+          "மருத்துவ நிலைகளுக்கு ஏற்ப மருத்துவரின் ஆலோசனையைப் பெறவும்."
+        ]
+      }
+    }
+  },
+  {
+    "id": "edu-hygiene-handwashing",
+    "category": "Hygiene and Sanitation",
+    "featured": true,
+    "sourceOrganization": "World Health Organization (WHO) & MoHFW India",
+    "referenceLinks": [
+      { "label": "WHO Hand Hygiene", "url": "https://www.who.int/campaigns/world-hand-hygiene-day" },
+      { "label": "WHO Drinking-water", "url": "https://www.who.int/news-room/fact-sheets/detail/drinking-water" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 2,
+        "title": "Hand Hygiene & Safe Drinking Water Practices",
+        "shortDescription": "Simple daily hygiene habits that reduce diarrheal and respiratory infections.",
+        "content": [
+          "Washing hands thoroughly with soap and clean running water for at least 20 seconds is one of the most effective ways to prevent common stomach and respiratory infections.",
+          "Key moments for handwashing include before preparing or eating food, after using the toilet, after coughing or sneezing, and after caring for someone who is unwell.",
+          "Store drinking water in clean, covered containers and use boiled, filtered, or properly treated water—especially during monsoon seasons."
+        ],
+        "keyTakeaways": [
+          "Wash hands with soap and water for at least 20 seconds at key moments.",
+          "Keep drinking water covered and stored in clean vessels.",
+          "Use boiled or safely treated water when water quality is uncertain."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 2,
+        "title": "கை சுத்தம் மற்றும் பாதுகாப்பான குடிநீர் பழக்கங்கள்",
+        "shortDescription": "வயிற்றுப்போக்கு மற்றும் சுவாசத் தொற்றுகளைத் தடுக்கும் எளிய சுகாதார முறைகள்.",
+        "content": [
+          "சோப்பு மற்றும் சுத்தமான நீரில் குறைந்தது 20 வினாடிகள் கைகளைக் கழுவுவது பல தொற்று நோய்களைத் தடுக்கும் எளிய மற்றும் சிறந்த வழியாகும்.",
+          "உணவு சமைக்கும் முன்பும் சாப்பிடும் முன்பும், கழிப்பறை பயன்படுத்திய பிறகும், இருமல் அல்லது தும்மலுக்குப் பிறகும் கைகளைக் கழுவுவது அவசியம்.",
+          "குடிநீரை சுத்தமான மூடிய பாத்திரங்களில் சேமித்து, மழைக்காலங்களில் காய்ச்சி ஆறிய அல்லது சுத்திகரிக்கப்பட்ட நீரைப் பயன்படுத்தவும்."
+        ],
+        "keyTakeaways": [
+          "சோப்பு கொண்டு குறைந்தது 20 வினாடிகள் கைகளை நன்கு கழுவவும்.",
+          "குடிநீரை எப்போதும் மூடி சுத்தமான பாத்திரத்தில் வைக்கவும்.",
+          "தேவைப்படும்போது நீரைக் காய்ச்சி ஆறவைத்து குடிக்கவும்."
+        ]
+      }
+    }
+  },
+  {
+    "id": "edu-preventive-immunization",
+    "category": "Preventive Healthcare",
+    "featured": false,
+    "sourceOrganization": "Ministry of Health and Family Welfare (MoHFW), India & WHO",
+    "referenceLinks": [
+      { "label": "WHO Immunization", "url": "https://www.who.int/health-topics/vaccines-and-immunization" },
+      { "label": "MoHFW India", "url": "https://www.mohfw.gov.in/" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "Routine Immunization & Preventive Health Screenings",
+        "shortDescription": "How timely vaccines and periodic checkups protect children and adults.",
+        "content": [
+          "Vaccines train the body's immune system to recognize and fight serious infectious diseases safely. Keeping childhood and adult immunization schedules up to date protects both individuals and vulnerable community members.",
+          "Preventive screenings—such as blood pressure checks, blood glucose testing, and age-appropriate cancer screenings—help identify health changes early when they are easier to manage.",
+          "Visit your nearest Primary Health Centre (PHC) or authorized health camp to review your family's vaccination cards and recommended screening schedule."
+        ],
+        "keyTakeaways": [
+          "Maintain updated vaccination records for children and adults.",
+          "Use local PHCs and health camps for periodic preventive screenings.",
+          "Early detection makes long-term conditions easier to manage."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "வழக்கமான தடுப்பூசி மற்றும் தடுப்புப் பரிசோதனைகள்",
+        "shortDescription": "சரியான நேரத்தில் தடுப்பூசி மற்றும் பரிசோதனைகள் குடும்பத்தை எவ்வாறு பாதுகாக்கின்றன.",
+        "content": [
+          "தடுப்பூசிகள் உடலின் நோய் எதிர்ப்பு சக்தியை வலுப்படுத்தி கடுமையான தொற்று நோய்களிலிருந்து பாதுகாக்கின்றன. குழந்தைகள் மற்றும் பெரியவர்களுக்கான தடுப்பூசி அட்டவணையைத் தவறாமல் பின்பற்றுவது முக்கியம்.",
+          "இரத்த அழுத்தம் மற்றும் இரத்த சர்க்கரை போன்ற வழக்கமான பரிசோதனைகள் உடல்நல மாற்றங்களை ஆரம்பத்திலேயே கண்டறிய உதவுகின்றன.",
+          "உங்கள் அருகிலுள்ள ஆரம்ப சுகாதார நிலையம் (PHC) அல்லது சுகாதார முகாம்களில் தடுப்பூசி மற்றும் பரிசோதனை விவரங்களைப் பெறலாம்."
+        ],
+        "keyTakeaways": [
+          "குழந்தைகள் மற்றும் பெரியவர்களின் தடுப்பூசி அட்டவணையைப் பராமரிக்கவும்.",
+          "அருகிலுள்ள PHC அல்லது முகாம்களில் தடுப்புப் பரிசோதனை செய்து கொள்ளவும்.",
+          "ஆரம்ப நிலையிலேயே கண்டறிவதால் சிகிச்சை எளிதாகும்."
+        ]
+      }
+    }
+  },
+  {
+    "id": "edu-maternal-care",
+    "category": "Maternal and Child Health",
+    "featured": false,
+    "sourceOrganization": "MoHFW India & World Health Organization (WHO)",
+    "referenceLinks": [
+      { "label": "WHO Maternal Health", "url": "https://www.who.int/health-topics/maternal-health" },
+      { "label": "MoHFW India", "url": "https://www.mohfw.gov.in/" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "Antenatal Checkups & Early Infant Care Essentials",
+        "shortDescription": "Key milestones during pregnancy and the first months of a newborn's life.",
+        "content": [
+          "Regular antenatal checkups during pregnancy help monitor maternal blood pressure, hemoglobin levels, and fetal growth. Attending scheduled visits at a PHC or hospital supports safer deliveries.",
+          "Exclusive breastfeeding for the first six months provides complete nutrition and natural antibodies for newborns, followed by appropriate complementary foods alongside continued breastfeeding.",
+          "Seek prompt medical care if a pregnant woman experiences severe headache, blurred vision, swelling, bleeding, or reduced fetal movement."
+        ],
+        "keyTakeaways": [
+          "Attend all scheduled antenatal checkups and follow clinician advice.",
+          "Exclusive breastfeeding is recommended for the first 6 months.",
+          "Seek immediate care for pregnancy warning signs like bleeding or severe headache."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "கர்ப்பகாலப் பரிசோதனைகள் மற்றும் பச்சிளம் குழந்தை பராமரிப்பு",
+        "shortDescription": "கர்ப்பகாலம் மற்றும் குழந்தையின் ஆரம்ப மாதங்களில் கவனிக்க வேண்டிய முக்கிய அம்சங்கள்.",
+        "content": [
+          "கர்ப்பகாலத்தில் தவறாமல் மருத்துவப் பரிசோதனை செய்து கொள்வது தாயின் இரத்த அழுத்தம், இரத்த சோகை மற்றும் குழந்தையின் வளர்ச்சியைக் கண்காணிக்க உதவுகிறது.",
+          "குழந்தை பிறந்த முதல் ஆறு மாதங்களுக்குத் தாய்ப்பால் மட்டுமே கொடுப்பது குழந்தைக்குத் தேவையான முழுமையான சத்தையும் நோய் எதிர்ப்பு சக்தியையும் அளிக்கிறது.",
+          "கர்ப்பகாலத்தில் கடுமையான தலைவலி, பார்வை மங்கல், அதிக வீக்கம் அல்லது இரத்தப்போக்கு ஏற்பட்டால் உடனடியாக மருத்துவரை அணுகவும்."
+        ],
+        "keyTakeaways": [
+          "கர்ப்பகாலப் பரிசோதனைகளைத் தவறாமல் மேற்கொள்ளவும்.",
+          "முதல் 6 மாதங்களுக்குக் குழந்தைக்குத் தாய்ப்பால் மட்டுமே வழங்கவும்.",
+          "அபாய அறிகுறிகள் தென்பட்டால் உடனடியாக மருத்துவ உதவி பெறவும்."
+        ]
+      }
+    }
+  },
+  {
+    "id": "edu-ncd-bp-diabetes",
+    "category": "Non-Communicable Diseases",
+    "featured": false,
+    "sourceOrganization": "WHO & Indian Council of Medical Research (ICMR)",
+    "referenceLinks": [
+      { "label": "WHO Hypertension", "url": "https://www.who.int/news-room/fact-sheets/detail/hypertension" },
+      { "label": "WHO Diabetes", "url": "https://www.who.int/news-room/fact-sheets/detail/diabetes" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "Understanding Blood Pressure & Blood Sugar Screening",
+        "shortDescription": "Why regular checks matter even when you feel completely well.",
+        "content": [
+          "High blood pressure (hypertension) and elevated blood sugar (diabetes) often develop without obvious early symptoms. Periodic screening helps identify them before complications affect the heart, kidneys, eyes, or nerves.",
+          "Regular physical activity, balanced nutrition, avoiding tobacco, and managing stress support healthy blood pressure and glucose levels.",
+          "Always follow your doctor's prescribed treatment plan and never change or stop prescribed medicines without consulting your healthcare provider."
+        ],
+        "keyTakeaways": [
+          "Hypertension and diabetes can be silent—periodic screening is essential.",
+          "Daily walking, balanced meals, and avoiding tobacco reduce long-term risk.",
+          "Follow your clinician's plan and never alter prescribed medication on your own."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "இரத்த அழுத்தம் மற்றும் சர்க்கரைப் பரிசோதனையின் அவசியம்",
+        "shortDescription": "அறிகுறிகள் இல்லாதபோதும் வழக்கமான பரிசோதனை ஏன் முக்கியம்.",
+        "content": [
+          "உயர் இரத்த அழுத்தம் மற்றும் சர்க்கரை நோய் ஆகியவை ஆரம்பத்தில் வெளிப்படையான அறிகுறிகள் இல்லாமலேயே இருக்கலாம். வழக்கமான பரிசோதனை இதயம், சிறுநீரகம் மற்றும் கண்களைப் பாதுகாக்க உதவுகிறது.",
+          "தினசரி நடைப்பயிற்சி, சமச்சீர் உணவு, புகையிலையைத் தவிர்த்தல் மற்றும் மன அழுத்தத்தைக் குறைத்தல் ஆகியவை ஆரோக்கியத்தை மேம்படுத்தும்.",
+          "மருத்துவர் பரிந்துரைத்த மருந்துகளை அவரது ஆலோசனையின்றி நிறுத்தவோ மாற்றவோ கூடாது."
+        ],
+        "keyTakeaways": [
+          "அறிகுறிகள் இல்லாவிட்டாலும் குறிப்பிட்ட இடைவெளியில் பரிசோதனை செய்யவும்.",
+          "தினசரி உடற்பயிற்சி மற்றும் சத்தான உணவு நீண்ட காலப் பாதுகாப்பைத் தரும்.",
+          "மருத்துவர் ஆலோசனையின்றி மருந்துகளை மாற்ற வேண்டாம்."
+        ]
+      }
+    }
+  },
+  {
+    "id": "edu-mental-wellbeing",
+    "category": "Mental Wellbeing",
+    "featured": false,
+    "sourceOrganization": "World Health Organization (WHO) & MoHFW India",
+    "referenceLinks": [
+      { "label": "WHO Mental Health", "url": "https://www.who.int/health-topics/mental-health" },
+      { "label": "MoHFW India", "url": "https://www.mohfw.gov.in/" }
+    ],
+    "lastReviewed": "2026-12-01",
+    "translations": {
+      "en": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "Supporting Everyday Mental Wellbeing & Stress Recovery",
+        "shortDescription": "Healthy daily routines and knowing when to reach out to trusted people or professionals.",
+        "content": [
+          "Mental wellbeing is just as important as physical health. Consistent sleep, regular movement, time outdoors, and staying connected with family or friends help buffer everyday stress.",
+          "Persistent sadness, overwhelming worry, sleep disruption, or difficulty carrying out daily routines for more than two weeks are signals that speaking with a healthcare professional or counselor can help.",
+          "If you or someone you know is in severe emotional distress or crisis, reach out to a trusted person and contact emergency or national helpline services right away."
+        ],
+        "keyTakeaways": [
+          "Consistent sleep, movement, and social connection support mental wellbeing.",
+          "Seek professional support if persistent distress lasts more than two weeks.",
+          "In acute distress or crisis, contact trusted support or emergency services immediately."
+        ]
+      },
+      "ta": {
+        "available": true,
+        "reviewed": true,
+        "readingTimeMinutes": 3,
+        "title": "அன்றாட மனநலப் பாதுகாப்பு மற்றும் மன அழுத்த மேலாண்மை",
+        "shortDescription": "ஆரோக்கியமான தினசரி பழக்கங்கள் மற்றும் தேவைப்படும்போது உதவி பெறுதல்.",
+        "content": [
+          "உடல் ஆரோக்கியத்தைப் போலவே மன ஆரோக்கியமும் மிகவும் முக்கியமானது. சீரான தூக்கம், உடற்பயிற்சி மற்றும் குடும்பத்தினர் அல்லது நண்பர்களுடன் உரையாடுவது மன அழுத்தத்தைக் குறைக்க உதவும்.",
+          "தொடர்ச்சியான சோகம், அதிக கவலை அல்லது தூக்கமின்மை இரண்டு வாரங்களுக்கு மேல் நீடித்தால் மருத்துவர் அல்லது மனநல ஆலோசகரை அணுகுவது நல்லது.",
+          "கடுமையான மன உளைச்சல் அல்லது அவசர நிலையில் உடனடியாக நம்பகமான நபர் அல்லது அவசர உதவி சேவையைத் தொடர்பு கொள்ளவும்."
+        ],
+        "keyTakeaways": [
+          "சீரான தூக்கம் மற்றும் சமூகத் தொடர்பு மன ஆரோக்கியத்தைக் காக்கும்.",
+          "தொடர் மன அழுத்தம் இருந்தால் மருத்துவ ஆலோசனை பெறத் தயங்காதீர்கள்.",
+          "அவசர மனநலச் சூழலில் உடனடியாக உதவி சேவைகளைத் தொடர்பு கொள்ளவும்."
+        ]
+      }
+    }
+  }
+]

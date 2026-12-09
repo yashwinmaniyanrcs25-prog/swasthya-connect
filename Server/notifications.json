@@ -1,0 +1,92 @@
+[
+  {
+    "id": "notif-1796797219057-a8lie",
+    "title": "New Healthcare Facility Added",
+    "message": "summer camp (somanur) is now listed.",
+    "targetRole": "all",
+    "targetUserId": null,
+    "type": "facility",
+    "readBy": [],
+    "createdAt": "2026-12-09T06:20:19.057Z"
+  },
+  {
+    "id": "notif-1796794325418-r60j2",
+    "title": "New Camp Registration",
+    "message": "Yashwin Maniyan R registered for aids recovery (2026-12-10).",
+    "targetRole": "worker",
+    "targetUserId": null,
+    "type": "camp",
+    "readBy": [],
+    "createdAt": "2026-12-09T05:32:05.418Z"
+  },
+  {
+    "id": "notif-1796794325406-4lf8x",
+    "title": "Health Camp Registration Confirmed",
+    "message": "You are registered for aids recovery at somanur on 2026-12-10.",
+    "targetRole": "member",
+    "targetUserId": "1796745046108",
+    "type": "camp",
+    "readBy": [],
+    "createdAt": "2026-12-09T05:32:05.406Z"
+  },
+  {
+    "id": "notif-1796794061234-lk0ib",
+    "title": "Upcoming Health Camp",
+    "message": "aids recovery at somanur on 2026-12-10.",
+    "targetRole": "all",
+    "targetUserId": null,
+    "type": "camp",
+    "readBy": [],
+    "createdAt": "2026-12-09T05:27:41.234Z"
+  },
+  {
+    "id": "notif-1796793369108-uv72r",
+    "title": "Health Reminder Due",
+    "message": "3err",
+    "targetRole": "member",
+    "targetUserId": "1796745046108",
+    "type": "reminder",
+    "readBy": [],
+    "createdAt": "2026-12-09T05:16:09.108Z"
+  },
+  {
+    "id": "notif-1796793335744-va08t",
+    "title": "Health Reminder Due",
+    "message": "morning health check",
+    "targetRole": "member",
+    "targetUserId": "1796745046108",
+    "type": "reminder",
+    "readBy": [],
+    "createdAt": "2026-12-09T05:15:35.744Z"
+  },
+  {
+    "id": "notif-1796792023735-po2or",
+    "title": "Report Status Updated",
+    "message": "Your report \"high fever for everyone\" is now marked as resolved.",
+    "targetRole": "member",
+    "targetUserId": "1796745046108",
+    "type": "report",
+    "readBy": [],
+    "createdAt": "2026-12-09T04:53:43.735Z"
+  },
+  {
+    "id": "notif-1796792021425-76a3t",
+    "title": "Report Status Updated",
+    "message": "Your report \"high fever for everyone\" is now marked as reviewed.",
+    "targetRole": "member",
+    "targetUserId": "1796745046108",
+    "type": "report",
+    "readBy": [],
+    "createdAt": "2026-12-09T04:53:41.425Z"
+  },
+  {
+    "id": "notif-1796753163888-xf6j6",
+    "title": "New Community Health Report",
+    "message": "high fever for everyone reported in somanur.",
+    "targetRole": "worker",
+    "targetUserId": null,
+    "type": "report",
+    "readBy": [],
+    "createdAt": "2026-12-08T18:06:03.888Z"
+  }
+]

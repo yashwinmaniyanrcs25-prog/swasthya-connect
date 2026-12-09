@@ -1,0 +1,17 @@
+{
+  "name": "SwasthyaConnect",
+  "short_name": "SwasthyaConnect",
+  "description": "Community healthcare platform with offline Health Education Library.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#04110c",
+  "theme_color": "#061812",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -114,6 +114,49 @@ Copy `.env.example` to `.env` for local overrides, or set in Netlify Site Settin
 
 ### Running Tests
 ```bash
-cd Server
-node --test test/ai.test.mjs
+# Backend suites (run sequentially because suites share JSON fixtures)
+node --test --test-concurrency=1 Server/test/phase3Features.test.mjs Server/test/phase2Features.test.mjs Server/test/communityFeatures.test.mjs Server/test/dynamicData.test.mjs Server/test/googleAuth.test.mjs Server/test/nearbyFacilities.test.mjs Server/test/locationBridge.test.mjs Server/test/ai.test.mjs
+
+# Frontend unit tests
+node --test src/utils/dobUtils.test.mjs src/services/dashboardApi.test.mjs src/utils/gpsAccuracy.test.mjs
 ```
+
+---
+
+## Deployment Readiness & Operations
+
+### Deployment Architecture
+- **Frontend (Netlify / Static Host)**: Serves the `dist/` Vite React 19 SPA (`netlify.toml` handles `/* -> /index.html` SPA fallback). **Note:** Netlify static hosting does not run Express APIs or store JSON collections; `VITE_API_BASE_URL` must point to the deployed Express backend.
+- **Backend (Render / Railway / VPS / Node Host)**: Runs `npm start` (`node server.js`) from `Server/` with persistent disk mounted for `Server/*.json` and `Server/data/osm-healthcare-directory.json`. Exposes `GET /health` for readiness checks and handles `SIGINT`/`SIGTERM` gracefully.
+
+### Production Environment-Variable Checklist
+**Backend (`Server/.env` or Host Env)**
+- `NODE_ENV=production`
+- `PORT=5000`
+- `SESSION_SECRET=` *(32+ byte random secret; required in production)*
+- `GOOGLE_CLIENT_ID=` *(Google OAuth Web Client ID)*
+- `GROQ_API_KEY=` & `GROQ_MODEL=openai/gpt-oss-120b` *(optional; AI reports `Not Configured` safely if omitted)*
+- `FRONTEND_URL=` & `ALLOWED_ORIGINS=` *(exact HTTPS origin(s), e.g. `https://your-site.netlify.app`; never `*`)*
+- `TUNNEL_ORIGIN=` *(only for temporary HTTPS mobile testing; leave blank in production)*
+
+**Frontend (`.env` / Netlify Env)**
+- `VITE_API_BASE_URL=` *(deployed HTTPS Express URL)*
+- `VITE_GOOGLE_CLIENT_ID=` *(public Web Client ID only — never put secrets in `VITE_*`)*
+
+### Backup & Restore (JSON Storage)
+All persistent state lives in `Server/*.json` (`users.json`, `facilities.json`, `camps.json`, `reports.json`, `health_records.json`, `appointments.json`, `camp_registrations.json`, `reminders.json`, `feedback_complaints.json`, `family_profiles.json`, `family_sharing_invitations.json`, `family_access_permissions.json`, `notifications.json`).
+- **Backup**: Stop writes or snapshot `Server/*.json` to an encrypted off-host backup location.
+- **Restore**: Stop the Express process, restore the `Server/*.json` files, and restart `npm start`.
+
+### Local OpenStreetMap Dataset & Attribution
+- Nearby Healthcare Facilities searches the local `Server/data/osm-healthcare-directory.json` extract (zero paid map/places APIs).
+- Refresh manually when needed with `npm run update:osm-healthcare` (requires `pyosmium` or `osmium-tool` depending on host setup).
+- OpenStreetMap data is © OpenStreetMap contributors (ODbL); Nominatim geocoding is restricted to explicit manual searches at <= 1 req/sec.
+
+### Deployment Preflight Checklist
+1. Confirm `.env` and `Server/.env` are excluded from Git (`.gitignore`) and `.env.example` contains only safe placeholders.
+2. Run `npm run build` and `npm run lint` (0 errors).
+3. Run backend suites sequentially (`--test-concurrency=1`) and frontend unit tests.
+4. Verify `GET /health` returns `{ status: "ok" }` and `ALLOWED_ORIGINS` matches your HTTPS frontend origin.
+5. Verify Google OAuth Authorized JavaScript Origins include the exact HTTPS frontend origin.
+6. Verify mobile testing uses HTTPS (`navigator.geolocation` requires a secure context).

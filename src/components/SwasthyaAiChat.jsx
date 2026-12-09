@@ -42,9 +42,76 @@ const QUICK_PROMPTS = [
 ];
 
 const URGENCY_LABELS = {
+  none: { label: "General Assistant", className: "urgency-neutral" },
   routine: { label: "Routine Guidance", className: "urgency-routine" },
   prompt_care: { label: "Prompt Medical Care", className: "urgency-prompt" },
   urgent: { label: "Urgent Attention", className: "urgency-urgent" },
+};
+
+const LOCALIZED_CARD_UI = {
+  english: {
+    emergencyBadge: "EMERGENCY SAFETY ALERT",
+    call112: "📞 Call 112 (Emergency India)",
+    followUp: "Follow-up Question",
+    explanations: "Possible Explanations",
+    warnings: "Warning Signs to Watch For",
+    actions: "Recommended Next Steps",
+    precautions: "Safe General Precautions",
+    disclaimerFallback:
+      "This guidance is for general health information only and is not a medical diagnosis.",
+    urgencyLabels: {
+      none: "General Assistant",
+      routine: "Routine Guidance",
+      prompt_care: "Prompt Medical Care",
+      urgent: "Urgent Attention",
+    },
+    typeLabels: {
+      clarification: "Clarification Needed",
+      out_of_scope: "Outside Health Scope",
+    },
+  },
+  tamil: {
+    emergencyBadge: "அவசர பாதுகாப்பு எச்சரிக்கை",
+    call112: "📞 112 அழைக்கவும் (அவசர உதவி)",
+    followUp: "தொடர் கேள்வி",
+    explanations: "சாத்தியமான காரணங்கள்",
+    warnings: "கவனிக்க வேண்டிய எச்சரிக்கை அறிகுறிகள்",
+    actions: "பரிந்துரைக்கப்படும் அடுத்த படிகள்",
+    precautions: "பாதுகாப்பான பொது முன்னெச்சரிக்கைகள்",
+    disclaimerFallback:
+      "இந்தத் தகவல் பொதுவான உடல்நல வழிகாட்டுதலுக்கு மட்டுமே; இது மருத்துவ நோயறிதல் அல்ல.",
+    urgencyLabels: {
+      none: "பொது உதவியாளர்",
+      routine: "வழக்கமான வழிகாட்டுதல்",
+      prompt_care: "விரைவான மருத்துவ ஆலோசனை",
+      urgent: "அவசர கவனம்",
+    },
+    typeLabels: {
+      clarification: "தெளிவுபடுத்தல் தேவை",
+      out_of_scope: "உடல்நலம் சாராத தலைப்பு",
+    },
+  },
+  thanglish: {
+    emergencyBadge: "EMERGENCY SAFETY ALERT",
+    call112: "📞 112 Call Pannunga (Emergency)",
+    followUp: "Adutha Kelvi (Follow-up)",
+    explanations: "Saathiyamana Kaaranangal",
+    warnings: "Gavanikka Vendiya Warning Signs",
+    actions: "Adutha Steps",
+    precautions: "Safe General Precautions",
+    disclaimerFallback:
+      "Idhu general health information mattum dhaan; idhu medical diagnosis illa.",
+    urgencyLabels: {
+      none: "General Assistant",
+      routine: "Routine Guidance",
+      prompt_care: "Seek Doctor Soon",
+      urgent: "Urgent Attention",
+    },
+    typeLabels: {
+      clarification: "Clarification Thevai",
+      out_of_scope: "Health Scope Illadha Topic",
+    },
+  },
 };
 
 function AiSparkIcon() {
@@ -76,6 +143,8 @@ export default function SwasthyaAiChat({
   onOpenFacilities,
   onOpenSignIn,
   isSignedIn,
+  userProfile,
+  onBackToDashboard,
   onSignOut,
 }) {
   const [messages, setMessages] = useState([]);
@@ -83,6 +152,7 @@ export default function SwasthyaAiChat({
   const [isSending, setIsSending] = useState(false);
   const [consentGiven, setConsentGiven] = useState(false);
   const [errorBanner, setErrorBanner] = useState("");
+  const [detectedLanguage, setDetectedLanguage] = useState(null);
   const [backendStatus, setBackendStatus] = useState({
     loading: true,
     available: false,
@@ -93,6 +163,7 @@ export default function SwasthyaAiChat({
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
   const inFlightRef = useRef(false);
+  const conversationEpochRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -136,10 +207,12 @@ export default function SwasthyaAiChat({
 
   const buildHistoryPayload = (currentMessages) => {
     return currentMessages
-      .filter((msg) => !msg.isError && !msg.emergency)
+      .filter((msg) => !msg.isError && !msg.emergency && !msg.failed)
       .slice(-10)
       .map((msg) => ({
         role: msg.role,
+        responseType: msg.reply?.response_type,
+        language: msg.language,
         content:
           msg.role === "user"
             ? msg.text
@@ -169,8 +242,10 @@ export default function SwasthyaAiChat({
       setInput("");
     }
 
+    const requestEpoch = conversationEpochRef.current;
+    const userMsgId = `user-${Date.now()}`;
     const userMsg = {
-      id: `user-${Date.now()}`,
+      id: userMsgId,
       role: "user",
       text,
       timestamp: new Date().toLocaleTimeString([], {
@@ -197,6 +272,10 @@ export default function SwasthyaAiChat({
 
       const data = await response.json().catch(() => ({}));
 
+      if (requestEpoch !== conversationEpochRef.current) {
+        return;
+      }
+
       if (!response.ok || !data.success) {
         throw new Error(
           data.message ||
@@ -209,6 +288,8 @@ export default function SwasthyaAiChat({
         role: "assistant",
         emergency: Boolean(data.emergency),
         emergencyInfo: data.emergency_info || null,
+        language: data.language || "english",
+        languageLabel: data.language_label || "English",
         reply: data.reply || null,
         timestamp: new Date().toLocaleTimeString([], {
           hour: "2-digit",
@@ -216,8 +297,18 @@ export default function SwasthyaAiChat({
         }),
       };
 
+      if (data.language_label) {
+        setDetectedLanguage({
+          code: data.language || "english",
+          label: data.language_label,
+        });
+      }
+
       setMessages((prev) => [...prev, aiMsg]);
     } catch (err) {
+      if (requestEpoch !== conversationEpochRef.current) {
+        return;
+      }
       const errorMsg = {
         id: `err-${Date.now()}`,
         role: "assistant",
@@ -230,11 +321,16 @@ export default function SwasthyaAiChat({
           minute: "2-digit",
         }),
       };
-      setMessages((prev) => [...prev, errorMsg]);
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === userMsgId ? { ...m, failed: true } : m)),
+        errorMsg,
+      ]);
     } finally {
-      inFlightRef.current = false;
-      setIsSending(false);
-      textareaRef.current?.focus();
+      if (requestEpoch === conversationEpochRef.current) {
+        inFlightRef.current = false;
+        setIsSending(false);
+        textareaRef.current?.focus();
+      }
     }
   };
 
@@ -246,14 +342,20 @@ export default function SwasthyaAiChat({
   };
 
   const handleClearConversation = () => {
-    if (isSending) return;
+    conversationEpochRef.current += 1;
+    inFlightRef.current = false;
+    setIsSending(false);
     setMessages([]);
+    setDetectedLanguage(null);
     setErrorBanner("");
   };
 
   const handleNewConversation = () => {
-    if (isSending) return;
+    conversationEpochRef.current += 1;
+    inFlightRef.current = false;
+    setIsSending(false);
     setMessages([]);
+    setDetectedLanguage(null);
     setInput("");
     setErrorBanner("");
     textareaRef.current?.focus();
@@ -348,10 +450,22 @@ export default function SwasthyaAiChat({
         </div>
 
         <div className="nav-right">
-          {isSignedIn ? (
-            <button className="signin-button" onClick={onSignOut}>
-              Sign Out →
-            </button>
+          {isSignedIn && userProfile ? (
+            <>
+              <div className="auth-user-chip" title={userProfile.email}>
+                <span>{userProfile.name || userProfile.email}</span>
+                <span className="auth-user-role">{userProfile.role}</span>
+              </div>
+              <button
+                className="nav-dashboard-btn"
+                onClick={onBackToDashboard}
+              >
+                Dashboard
+              </button>
+              <button className="signin-button" onClick={onSignOut}>
+                Logout →
+              </button>
+            </>
           ) : (
             <button className="signin-button" onClick={onOpenSignIn}>
               Sign In →
@@ -372,6 +486,14 @@ export default function SwasthyaAiChat({
               <div className="ai-title-row">
                 <h1>Swasthya AI Guide</h1>
                 {renderStatusPill()}
+                {detectedLanguage && (
+                  <span
+                    className="ai-lang-pill"
+                    title="Automatically detected conversation language"
+                  >
+                    🌐 {detectedLanguage.label}
+                  </span>
+                )}
               </div>
               <p className="ai-subtitle">
                 Your Personal Health Information Assistant
@@ -493,6 +615,8 @@ export default function SwasthyaAiChat({
                 }
 
                 if (msg.emergency && msg.emergencyInfo) {
+                  const emergencyLang =
+                    LOCALIZED_CARD_UI[msg.language] || LOCALIZED_CARD_UI.english;
                   return (
                     <div key={msg.id} className="ai-msg-row ai-msg-assistant">
                       <div className="ai-avatar-sm ai-avatar-emergency" aria-hidden="true">
@@ -501,7 +625,7 @@ export default function SwasthyaAiChat({
                       <div className="ai-emergency-card" role="alert">
                         <div className="ai-emergency-header">
                           <span className="ai-emergency-badge">
-                            EMERGENCY SAFETY ALERT
+                            {emergencyLang.emergencyBadge}
                           </span>
                           <h3>{msg.emergencyInfo.title}</h3>
                         </div>
@@ -511,7 +635,7 @@ export default function SwasthyaAiChat({
 
                         <div className="ai-emergency-actions-row">
                           <a href="tel:112" className="ai-call-112-btn">
-                            📞 Call 112 (Emergency India)
+                            {emergencyLang.call112}
                           </a>
                           <button
                             type="button"
@@ -537,8 +661,20 @@ export default function SwasthyaAiChat({
                 }
 
                 const reply = msg.reply || {};
-                const urgencyMeta =
-                  URGENCY_LABELS[reply.urgency] || URGENCY_LABELS.routine;
+                const cardUi =
+                  LOCALIZED_CARD_UI[msg.language] || LOCALIZED_CARD_UI.english;
+                const isMedicalReply =
+                  !reply.response_type || reply.response_type === "medical_guidance";
+                const urgencyClass =
+                  reply.response_type === "clarification" ||
+                  reply.response_type === "out_of_scope"
+                    ? "urgency-neutral"
+                    : (URGENCY_LABELS[reply.urgency] || URGENCY_LABELS.routine)
+                        .className;
+                const badgeLabel =
+                  cardUi.typeLabels[reply.response_type] ||
+                  cardUi.urgencyLabels[reply.urgency] ||
+                  cardUi.urgencyLabels.routine;
 
                 return (
                   <div key={msg.id} className="ai-msg-row ai-msg-assistant">
@@ -547,8 +683,8 @@ export default function SwasthyaAiChat({
                     </div>
                     <div className="ai-bubble-assistant">
                       <div className="ai-reply-top">
-                        <span className={`ai-urgency-badge ${urgencyMeta.className}`}>
-                          {urgencyMeta.label}
+                        <span className={`ai-urgency-badge ${urgencyClass}`}>
+                          {badgeLabel}
                         </span>
                         <span className="ai-msg-time">{msg.timestamp}</span>
                       </div>
@@ -560,7 +696,7 @@ export default function SwasthyaAiChat({
                       {reply.follow_up_question && (
                         <div className="ai-followup-box">
                           <span className="ai-followup-label">
-                            Follow-up Question
+                            {cardUi.followUp}
                           </span>
                           <p>{reply.follow_up_question}</p>
                         </div>
@@ -569,7 +705,7 @@ export default function SwasthyaAiChat({
                       <div className="ai-structured-grid">
                         {reply.possible_explanations?.length > 0 && (
                           <div className="ai-info-block">
-                            <h4>Possible Explanations</h4>
+                            <h4>{cardUi.explanations}</h4>
                             <ul>
                               {reply.possible_explanations.map((item, i) => (
                                 <li key={i}>{item}</li>
@@ -580,7 +716,7 @@ export default function SwasthyaAiChat({
 
                         {reply.warning_signs?.length > 0 && (
                           <div className="ai-info-block ai-info-warning">
-                            <h4>Warning Signs to Watch For</h4>
+                            <h4>{cardUi.warnings}</h4>
                             <ul>
                               {reply.warning_signs.map((item, i) => (
                                 <li key={i}>{item}</li>
@@ -591,7 +727,7 @@ export default function SwasthyaAiChat({
 
                         {reply.recommended_actions?.length > 0 && (
                           <div className="ai-info-block">
-                            <h4>Recommended Next Steps</h4>
+                            <h4>{cardUi.actions}</h4>
                             <ul>
                               {reply.recommended_actions.map((item, i) => (
                                 <li key={i}>{item}</li>
@@ -602,7 +738,7 @@ export default function SwasthyaAiChat({
 
                         {reply.safe_precautions?.length > 0 && (
                           <div className="ai-info-block">
-                            <h4>Safe General Precautions</h4>
+                            <h4>{cardUi.precautions}</h4>
                             <ul>
                               {reply.safe_precautions.map((item, i) => (
                                 <li key={i}>{item}</li>
@@ -612,10 +748,11 @@ export default function SwasthyaAiChat({
                         )}
                       </div>
 
-                      <p className="ai-disclaimer">
-                        {reply.disclaimer ||
-                          "This guidance is for general health information only and is not a medical diagnosis."}
-                      </p>
+                      {isMedicalReply && (
+                        <p className="ai-disclaimer">
+                          {reply.disclaimer || cardUi.disclaimerFallback}
+                        </p>
+                      )}
                     </div>
                   </div>
                 );
