@@ -29,7 +29,7 @@ SwasthyaConnect is a community healthcare web application prototype intended to 
 ## Team Members
 | Name | Roll Number | Role |
 |---|---|---|
-| Hammaad Khan I | 7376251CS183 | Captain |
+| Hammaad Khan I | 7376251CS197 | Captain |
 | Yashwin Maniyan R | 7376251CS477| Member |
 | Kirshik S P | 7376251CS260 | Member |
 | Dharshini P | 7376251CS159 | Member |
