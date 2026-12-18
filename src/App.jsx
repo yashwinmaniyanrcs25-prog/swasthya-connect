@@ -3460,7 +3460,7 @@ if (screen === "email") {
             emergencyContactsCount={emergencyContacts.length}
             educationCount={educationArticles.length}
             awarenessCount={awarenessCampaigns.length}
-            vaultDocumentsCount={vaultDocuments.length}
+            vaultDocumentsCount={Array.isArray(vaultDocuments) ? vaultDocuments.length : 0}
             onQuickNav={(target) => {
               if (target === "notifications") {
                 setShowNotifications(true);

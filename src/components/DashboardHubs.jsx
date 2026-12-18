@@ -61,7 +61,7 @@ export function MemberServicesHub({
   emergencyContactsCount = 0,
   educationCount = 0,
   awarenessCount = 0,
-  vaultDocumentsCount: _vaultDocumentsCount = 0,
+  vaultDocumentsCount = 0,
   onNavigate,
   onQuickNav,
 }) {
@@ -203,7 +203,7 @@ export function MemberServicesHub({
       icon: "🔒",
       title: "Medical Document Vault",
       description: "Encrypted personal storage for prescriptions, lab reports, and scans.",
-      badges: [{ text: `${vaultDocumentsCount} documents` }],
+      badges: [{ text: `${Number(vaultDocumentsCount) || 0} documents` }],
       cta: "Open Vault",
     },
   ];
