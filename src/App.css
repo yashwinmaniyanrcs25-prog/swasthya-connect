@@ -6795,3 +6795,8 @@ body {
   border-bottom-color: rgba(193, 193, 193, 0.42);
   color: #e4e4e4;
 }
+/* Monochrome dashboard icons */
+.member-health-card > div:first-child,
+.member-action-icon {
+  filter: grayscale(1);
+}
