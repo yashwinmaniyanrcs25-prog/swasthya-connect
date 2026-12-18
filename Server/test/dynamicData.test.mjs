@@ -31,13 +31,24 @@ test("Dynamic data endpoints enforce auth/roles, compute real stats from JSON, a
     }
   }
 
+  const seedUsers = [
+    { id: "worker-test-1", name: "Test Worker", email: "worker@bitsync.in", role: "worker", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+    { id: "member-test-a", name: "Member A", email: "membera@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+    { id: "member-test-b", name: "Member B", email: "memberb@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+  ];
+
   const serverProc = spawn(process.execPath, ["server.js"], {
     cwd: serverDir,
-    env: { ...process.env, PORT: String(testPort), SESSION_SECRET: "test-secret-key-123" },
+    env: {
+      ...process.env,
+      PORT: String(testPort),
+      SESSION_SECRET: "test-secret-key-123",
+      MONGODB_TEST_SEED_USERS: JSON.stringify(seedUsers),
+    },
     stdio: "ignore",
   });
 
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     try {
       const probe = await fetch(`http://localhost:${testPort}/`);
       if (probe.ok) break;

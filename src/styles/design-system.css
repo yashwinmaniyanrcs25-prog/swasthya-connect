@@ -1,0 +1,412 @@
+/* ==========================================================================
+   SWASTHYACONNECT — MONOCHROME INDUSTRIAL-EDITORIAL DESIGN SYSTEM
+   ========================================================================== */
+
+:root {
+  /* Approved Pure Monochrome Palette */
+  --sc-background: #080808;
+  --sc-surface: #111111;
+  --sc-surface-elevated: #191919;
+  --sc-surface-hover: #222222;
+
+  --sc-text-primary: #F5F5F5;
+  --sc-text-secondary: #A0A0A0;
+  --sc-text-muted: #707070;
+
+  --sc-border: #303030;
+  --sc-border-strong: #505050;
+
+  --sc-accent: #FFFFFF;
+  --sc-accent-muted: #BDBDBD;
+
+  --sc-success: #D0D0D0;
+  --sc-warning: #A8A8A8;
+  --sc-danger: #FFFFFF;
+  --sc-info: #BDBDBD;
+
+  /* Glassmorphism Surfaces & Depth */
+  --sc-glass-bg: rgba(16, 16, 18, 0.72);
+  --sc-glass-bg-elevated: rgba(25, 25, 29, 0.78);
+  --sc-glass-bg-nav: rgba(10, 10, 12, 0.82);
+  --sc-glass-blur: blur(14px);
+  --sc-glass-blur-heavy: blur(20px);
+  --sc-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --sc-glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  /* Restrained Two-Sided Accent Borders (Top & Left Only) */
+  --sc-accent-cyan: rgba(56, 189, 248, 0.42);
+  --sc-accent-violet: rgba(167, 139, 250, 0.4);
+  --sc-accent-blue: rgba(96, 165, 250, 0.4);
+
+  /* Semantic Aliases */
+  --sc-bg-main: var(--sc-background);
+  --sc-bg-secondary: var(--sc-surface);
+  --sc-bg-elevated: var(--sc-surface-elevated);
+  --sc-bg-hover: var(--sc-surface-hover);
+  --sc-bg-recessed: #050505;
+  --sc-text-inverse: var(--sc-background);
+  --sc-border-subtle: #1f1f1f;
+  --sc-border-default: var(--sc-border);
+  --sc-border-active: var(--sc-accent);
+
+  /* Typography */
+  --sc-font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --sc-font-sans: "Inter", "Noto Sans Tamil", "Nirmala UI", system-ui, -apple-system, sans-serif;
+  --sc-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Radii — Sharp Industrial */
+  --sc-radius-xs: 2px;
+  --sc-radius-sm: 4px;
+  --sc-radius-md: 6px;
+  --sc-radius-lg: 8px;
+
+  /* Spacing Scale */
+  --sc-space-1: 4px;
+  --sc-space-2: 8px;
+  --sc-space-3: 12px;
+  --sc-space-4: 16px;
+  --sc-space-5: 20px;
+  --sc-space-6: 24px;
+  --sc-space-8: 32px;
+  --sc-space-10: 40px;
+  --sc-space-12: 48px;
+
+  /* Tactile 3D Keycap Shadows */
+  --sc-key-primary-bg: #f5f5f5;
+  --sc-key-primary-text: #080808;
+  --sc-key-primary-border: #ffffff;
+  --sc-key-primary-lip: #b8b8b8;
+
+  --sc-key-secondary-bg: #191919;
+  --sc-key-secondary-text: #f5f5f5;
+  --sc-key-secondary-border: #383838;
+  --sc-key-secondary-lip: #050505;
+
+  /* Transitions */
+  --sc-ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+  --sc-ease-press: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ==========================================================================
+   BASE & ACCESSIBILITY
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+  width: 100%;
+  background-color: var(--sc-bg-main);
+  color: var(--sc-text-primary);
+  font-family: var(--sc-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Focus Ring — High-contrast monochrome keyboard focus */
+:focus-visible {
+  outline: 2px solid var(--sc-text-primary);
+  outline-offset: 2px;
+}
+
+/* Custom Monochrome Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--sc-bg-main);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--sc-border-default);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--sc-border-strong);
+}
+
+/* ==========================================================================
+   TACTILE 3D MECHANICAL BUTTON SYSTEM
+   ========================================================================== */
+
+.sc-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--sc-font-sans);
+  font-weight: 600;
+  font-size: 13.5px;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  border-radius: var(--sc-radius-sm);
+  cursor: pointer;
+  user-select: none;
+  text-decoration: none;
+  transition:
+    transform 120ms var(--sc-ease-press),
+    box-shadow 140ms var(--sc-ease-press),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+  will-change: transform, box-shadow;
+}
+
+/* Sizes */
+.sc-btn--sm {
+  padding: 8px 13px;
+  font-size: 12.5px;
+}
+
+.sc-btn--md {
+  padding: 10px 18px;
+  font-size: 13.5px;
+}
+
+.sc-btn--lg {
+  padding: 13px 22px;
+  font-size: 14.5px;
+}
+
+/* Primary Keycap (Light Key on Dark Chassis) */
+.sc-btn--primary {
+  background: var(--sc-key-primary-bg);
+  color: var(--sc-key-primary-text);
+  border: 1px solid #d4d4d4;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 3px 0 0 #9e9e9e,
+    0 5px 12px rgba(0, 0, 0, 0.55);
+  transform: translateY(0);
+}
+
+.sc-btn--primary:hover:not(:disabled) {
+  background: #ffffff;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 0 0 #a8a8a8,
+    0 8px 18px rgba(0, 0, 0, 0.65);
+}
+
+.sc-btn--primary:active:not(:disabled) {
+  background: #e8e8e8;
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.18),
+    0 1px 0 0 #8a8a8a,
+    0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Secondary Keycap (Dark Machined Key) */
+.sc-btn--secondary {
+  background: var(--sc-bg-elevated);
+  color: var(--sc-text-primary);
+  border: 1px solid var(--sc-border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 3px 0 0 #050505,
+    0 5px 12px rgba(0, 0, 0, 0.55);
+  transform: translateY(0);
+}
+
+.sc-btn--secondary:hover:not(:disabled) {
+  background: #222222;
+  border-color: #666666;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 0 0 #050505,
+    0 8px 18px rgba(0, 0, 0, 0.65);
+}
+
+.sc-btn--secondary:active:not(:disabled) {
+  background: #141414;
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    0 1px 0 0 #050505,
+    0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+/* Danger / Emergency Keycap (High-Contrast Striped/Outlined Industrial) */
+.sc-btn--danger {
+  background: #191919;
+  color: #f5f5f5;
+  border: 1px solid #f5f5f5;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 3px 0 0 #000000,
+    0 5px 14px rgba(0, 0, 0, 0.65);
+  transform: translateY(0);
+}
+
+.sc-btn--danger:hover:not(:disabled) {
+  background: #f5f5f5;
+  color: #080808;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 0 0 #9e9e9e,
+    0 8px 18px rgba(0, 0, 0, 0.7);
+}
+
+.sc-btn--danger:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.25),
+    0 1px 0 0 #000000;
+}
+
+/* Ghost Utility Button (Non-keycap flat control) */
+.sc-btn--ghost {
+  background: transparent;
+  color: var(--sc-text-secondary);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+
+.sc-btn--ghost:hover:not(:disabled) {
+  background: var(--sc-bg-elevated);
+  color: var(--sc-text-primary);
+  border-color: var(--sc-border-default);
+}
+
+.sc-btn--ghost:active:not(:disabled) {
+  background: var(--sc-bg-secondary);
+}
+
+/* Disabled & Loading States */
+.sc-btn:disabled,
+.sc-btn[aria-busy="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 0 0 #050505;
+}
+
+.sc-btn-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  display: inline-block;
+  animation: sc-spin 0.65s linear infinite;
+}
+
+@keyframes sc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   EDITORIAL & INDUSTRIAL TYPOGRAPHY HELPERS
+   ========================================================================== */
+
+.sc-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--sc-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sc-text-secondary);
+}
+
+.sc-kicker::before {
+  content: "";
+  width: 16px;
+  height: 1px;
+  background: var(--sc-border-strong);
+  display: inline-block;
+}
+
+.sc-display-title {
+  font-family: var(--sc-font-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--sc-text-primary);
+}
+
+.sc-mono-label {
+  font-family: var(--sc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sc-text-muted);
+}
+
+/* ==========================================================================
+   PAGE TRANSITIONS & SKELETON LOADERS
+   ========================================================================== */
+
+@keyframes sc-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sc-animate-in {
+  animation: sc-fade-in 220ms var(--sc-ease-tactile) both;
+}
+
+.sc-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--sc-bg-secondary) 25%,
+    var(--sc-bg-elevated) 50%,
+    var(--sc-bg-secondary) 75%
+  );
+  background-size: 200% 100%;
+  animation: sc-shimmer 1.4s infinite linear;
+  border-radius: var(--sc-radius-sm);
+}
+
+@keyframes sc-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* ==========================================================================
+   REDUCED MOTION SUPPORT
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .sc-btn:hover:not(:disabled),
+  .sc-btn:active:not(:disabled) {
+    transform: none !important;
+  }
+}

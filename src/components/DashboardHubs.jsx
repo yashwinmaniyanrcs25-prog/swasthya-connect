@@ -1,8 +1,9 @@
 import React from "react";
+import TactileButton from "./ui/TactileButton";
 
 function HubCard({
+  index = 0,
   accent = "emerald",
-  icon,
   title,
   description,
   badges = [],
@@ -11,17 +12,19 @@ function HubCard({
   priority = false,
   onSelect,
 }) {
+  const indexCode = String(index + 1).padStart(2, "0");
+
   return (
     <button
       type="button"
       data-accent={accent}
-      className={`hub-card accent-${accent} ${active ? "active" : ""} ${priority ? "priority" : ""}`}
+      className={`hub-card ${active ? "active" : ""} ${priority ? "priority" : ""}`}
       onClick={onSelect}
       aria-pressed={active}
     >
       <div className="hub-card-top">
-        <span className="hub-card-icon" aria-hidden="true">
-          {icon}
+        <span className="hub-card-index" aria-hidden="true">
+          {indexCode}
         </span>
         <div className="hub-card-badges">
           {badges
@@ -58,7 +61,7 @@ export function MemberServicesHub({
   emergencyContactsCount = 0,
   educationCount = 0,
   awarenessCount = 0,
-  vaultDocumentsCount = 0,
+  vaultDocumentsCount: _vaultDocumentsCount = 0,
   onNavigate,
   onQuickNav,
 }) {
@@ -237,9 +240,10 @@ export function MemberServicesHub({
       </div>
 
       <div className="hub-cards-grid">
-        {cards.map((card) => (
+        {cards.map((card, idx) => (
           <HubCard
             key={card.id}
+            index={idx}
             {...card}
             active={activeId === card.id}
             onSelect={() => onNavigate?.(card.id)}
@@ -260,7 +264,7 @@ export function WorkerOperationsHub({
   openComplaintsCount = 0,
   educationCount = 0,
   awarenessCount = 0,
-  vaultDocumentsCount = 0,
+  vaultDocumentsCount: _vaultDocumentsCount = 0,
   onNavigate,
   onAddFacility,
 }) {
@@ -372,19 +376,21 @@ export function WorkerOperationsHub({
           </p>
         </div>
 
-        <button
-          type="button"
-          className="community-btn-primary hub-primary-cta"
+        <TactileButton
+          variant="primary"
+          size="md"
+          className="hub-primary-cta"
           onClick={onAddFacility}
         >
           + Add Healthcare Facility
-        </button>
+        </TactileButton>
       </div>
 
       <div className="hub-cards-grid">
-        {cards.map((card) => (
+        {cards.map((card, idx) => (
           <HubCard
             key={card.id}
+            index={idx}
             {...card}
             active={activeId === card.id}
             onSelect={() => onNavigate?.(card.id)}

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { bootstrapAdminAccount } from "../services/adminBootstrapService.js";
@@ -9,6 +10,8 @@ import { createSessionToken } from "../services/sessionService.js";
 test("Admin Dashboard & Community Health Awareness end-to-end", async () => {
   const testPort = 5083;
   const serverDir = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  const mongoStateFile = path.join(os.tmpdir(), `swasthya-p7-mongo-${Date.now()}.json`);
+  process.env.MONGODB_TEST_STATE_FILE = mongoStateFile;
 
   const filesToBackup = [
     path.join(serverDir, "users.json"),
@@ -98,7 +101,13 @@ test("Admin Dashboard & Community Health Awareness end-to-end", async () => {
 
   const serverProc = spawn(process.execPath, ["server.js"], {
     cwd: serverDir,
-    env: { ...process.env, PORT: String(testPort), SESSION_SECRET: testSecret },
+    env: {
+      ...process.env,
+      PORT: String(testPort),
+      SESSION_SECRET: testSecret,
+      MONGODB_TEST_STATE_FILE: mongoStateFile,
+      MONGODB_TEST_SEED_USERS: JSON.stringify(testUsers),
+    },
     stdio: "ignore",
   });
 

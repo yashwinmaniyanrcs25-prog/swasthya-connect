@@ -1,4 +1,4 @@
-import { DATA_FILES, readCollection } from "./dataStore.js";
+import { COLLECTIONS, listDocuments } from "./mongoRepository.js";
 
 export const TIMELINE_EVENT_TYPES = new Set([
   "all",
@@ -41,7 +41,7 @@ function hasField(val) {
  * Aggregates a Community Member's private chronological healthcare history
  * directly from existing JSON collections without duplicating storage.
  */
-export function buildMemberTimeline(
+export async function buildMemberTimeline(
   memberId,
   { type = "all", startDate = "", endDate = "", search = "", limit = 50, offset = 0 } = {}
 ) {
@@ -81,12 +81,15 @@ export function buildMemberTimeline(
   const parsedLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
   const parsedOffset = Math.max(Number(offset) || 0, 0);
 
-  const healthRecords = readCollection(DATA_FILES.healthRecords);
-  const reports = readCollection(DATA_FILES.reports);
-  const appointments = readCollection(DATA_FILES.appointments);
-  const campRegistrations = readCollection(DATA_FILES.campRegistrations);
-  const facilities = readCollection(DATA_FILES.facilities);
-  const camps = readCollection(DATA_FILES.camps);
+  const [healthRecords, reports, appointments, campRegistrations, facilities, camps] =
+    await Promise.all([
+      listDocuments(COLLECTIONS.healthRecords, { userId: memberId }),
+      listDocuments(COLLECTIONS.reports, { userId: memberId }),
+      listDocuments(COLLECTIONS.appointments, { memberId, status: "Completed" }),
+      listDocuments(COLLECTIONS.campRegistrations, { memberId, status: "Completed" }),
+      listDocuments(COLLECTIONS.facilities),
+      listDocuments(COLLECTIONS.camps),
+    ]);
 
   const facilityMap = new Map(facilities.map((f) => [String(f.id), f]));
   const campMap = new Map(camps.map((c) => [String(c.id), c]));

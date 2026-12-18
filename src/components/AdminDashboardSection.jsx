@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import TactileButton from "./ui/TactileButton";
 import {
   createAdminCampaign,
   createAdminEducation,
@@ -297,16 +298,16 @@ export default function AdminDashboardSection({ onNotify }) {
     <div className="community-section-block admin-shell-block">
       <div className="community-section-header">
         <div>
-          <span className="timeline-type-tag type-camp_attendance">ADMINISTRATOR PORTAL</span>
-          <h3>SwasthyaConnect Admin Dashboard</h3>
+          <span className="sc-kicker">ADMINISTRATOR PORTAL</span>
+          <h3 className="sc-display-title admin-main-title">SwasthyaConnect Admin Dashboard</h3>
           <p className="community-section-subtitle">
             Platform governance, worker &amp; facility verification, health education publishing,
             awareness campaigns, and audit logs.
           </p>
         </div>
-        <button type="button" className="community-btn-secondary" onClick={loadAdminData}>
+        <TactileButton variant="secondary" size="sm" onClick={loadAdminData}>
           Refresh Data
-        </button>
+        </TactileButton>
       </div>
 
       <div className="community-filter-pills" role="tablist" aria-label="Admin sections">

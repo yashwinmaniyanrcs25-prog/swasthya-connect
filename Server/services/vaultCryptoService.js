@@ -5,7 +5,11 @@ import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-export const PRIVATE_VAULT_DIR = path.resolve(__dirname, "..", "private", "medical-documents");
+export const PRIVATE_VAULT_DIR = process.env.VAULT_DIR?.trim()
+  ? path.resolve(process.env.VAULT_DIR.trim())
+  : process.env.DATA_DIR?.trim()
+    ? path.join(path.resolve(process.env.DATA_DIR.trim()), "private", "medical-documents")
+    : path.resolve(__dirname, "..", "private", "medical-documents");
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_DOCUMENTS_PER_MEMBER = 50;

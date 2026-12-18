@@ -1,26 +1,29 @@
 import express from "express";
-import fs from "fs";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import {
-  DATA_FILES,
-  readCollection,
-  withCollectionLock,
-  writeCollection,
-} from "../services/dataStore.js";
+  COLLECTIONS,
+  deleteDocumentById,
+  findDocumentById,
+  insertDocument,
+  listDocuments,
+  updateDocumentById,
+} from "../services/mongoRepository.js";
 import {
   decryptDocumentBuffer,
-  deleteEncryptedDocumentFile,
   DOCUMENT_CATEGORIES,
   encryptDocumentBuffer,
   MAX_DOCUMENTS_PER_MEMBER,
   MAX_MEMBER_QUOTA_BYTES,
   requireVaultKey,
-  resolveSafeStoragePath,
   sanitizeFilename,
   validateDocumentSignature,
   VaultError,
-  writeEncryptedDocumentFile,
 } from "../services/vaultCryptoService.js";
+import {
+  deleteEncryptedObject,
+  getEncryptedObject,
+  putEncryptedObject,
+} from "../services/vaultObjectStorage.js";
 
 const router = express.Router();
 
@@ -60,12 +63,11 @@ function computeMemberUsage(allDocs, memberId) {
   };
 }
 
-router.get("/documents", requireAuth, (req, res) => {
+router.get("/documents", requireAuth, async (req, res) => {
   if (requireMemberOnly(req, res)) return;
   try {
-    const allDocs = readCollection(DATA_FILES.medicalDocuments);
-    const usage = computeMemberUsage(allDocs, req.user.uid);
-    let mine = allDocs.filter((d) => d.ownerMemberId === req.user.uid);
+    let mine = await listDocuments(COLLECTIONS.medicalDocuments, { ownerMemberId: req.user.uid });
+    const usage = computeMemberUsage(mine, req.user.uid);
 
     const category = (req.query.category || "All").toString().trim();
     const search = (req.query.search || "").toString().trim().toLowerCase();
@@ -102,13 +104,13 @@ router.get("/documents", requireAuth, (req, res) => {
   }
 });
 
-router.get("/documents/usage", requireAuth, (req, res) => {
+router.get("/documents/usage", requireAuth, async (req, res) => {
   if (requireMemberOnly(req, res)) return;
   try {
-    const allDocs = readCollection(DATA_FILES.medicalDocuments);
+    const mine = await listDocuments(COLLECTIONS.medicalDocuments, { ownerMemberId: req.user.uid });
     return res.json({
       success: true,
-      usage: computeMemberUsage(allDocs, req.user.uid),
+      usage: computeMemberUsage(mine, req.user.uid),
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to check storage usage." });
@@ -123,6 +125,7 @@ router.post(
     if (requireMemberOnly(req, res)) return;
 
     let writtenStorageId = null;
+    let writtenStorageProvider = "";
     try {
       const key = requireVaultKey(process.env);
       const buffer = req.body;
@@ -151,64 +154,56 @@ router.post(
 
       const safeOrigName = sanitizeFilename(rawOrigName);
       const sig = validateDocumentSignature(buffer, safeOrigName);
-      const packed = encryptDocumentBuffer(buffer, key);
-      writtenStorageId = writeEncryptedDocumentFile(packed);
 
-      const result = await withCollectionLock(DATA_FILES.medicalDocuments, () => {
-        const allDocs = readCollection(DATA_FILES.medicalDocuments);
-        const usage = computeMemberUsage(allDocs, req.user.uid);
-        if (usage.count >= MAX_DOCUMENTS_PER_MEMBER) {
-          return {
-            errorStatus: 409,
-            errorMessage: `Document limit reached (${MAX_DOCUMENTS_PER_MEMBER} documents max).`,
-          };
-        }
-        if (usage.totalBytes + buffer.length > MAX_MEMBER_QUOTA_BYTES) {
-          return {
-            errorStatus: 409,
-            errorMessage: "Storage quota exceeded (100 MB maximum per member).",
-          };
-        }
-
-        const nowIso = new Date().toISOString();
-        const docRecord = {
-          id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          ownerMemberId: req.user.uid,
-          displayName,
-          originalFilename: safeOrigName,
-          category,
-          mimeType: sig.mimeType,
-          fileSize: buffer.length,
-          storageId: writtenStorageId,
-          uploadedAt: nowIso,
-          updatedAt: nowIso,
-        };
-
-        allDocs.unshift(docRecord);
-        writeCollection(DATA_FILES.medicalDocuments, allDocs);
-        return {
-          document: toSafeMetadata(docRecord),
-          usage: computeMemberUsage(allDocs, req.user.uid),
-        };
+      const existingMine = await listDocuments(COLLECTIONS.medicalDocuments, {
+        ownerMemberId: req.user.uid,
       });
-
-      if (result.errorStatus) {
-        deleteEncryptedDocumentFile(writtenStorageId);
-        return res.status(result.errorStatus).json({
+      const currentUsage = computeMemberUsage(existingMine, req.user.uid);
+      if (currentUsage.count >= MAX_DOCUMENTS_PER_MEMBER) {
+        return res.status(409).json({
           success: false,
-          message: result.errorMessage,
+          message: `Document limit reached (${MAX_DOCUMENTS_PER_MEMBER} documents max).`,
         });
       }
+      if (currentUsage.totalBytes + buffer.length > MAX_MEMBER_QUOTA_BYTES) {
+        return res.status(409).json({
+          success: false,
+          message: "Storage quota exceeded (100 MB maximum per member).",
+        });
+      }
+
+      const packed = encryptDocumentBuffer(buffer, key);
+      const stored = await putEncryptedObject(packed);
+      writtenStorageId = stored.storageId;
+      writtenStorageProvider = stored.provider;
+
+      const nowIso = new Date().toISOString();
+      const docRecord = {
+        id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ownerMemberId: req.user.uid,
+        displayName,
+        originalFilename: safeOrigName,
+        category,
+        mimeType: sig.mimeType,
+        fileSize: buffer.length,
+        storageId: writtenStorageId,
+        storageProvider: writtenStorageProvider,
+        uploadedAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      await insertDocument(COLLECTIONS.medicalDocuments, docRecord);
+      const nextMine = [docRecord, ...existingMine];
 
       return res.status(201).json({
         success: true,
         message: "Document encrypted and saved to your vault.",
-        document: result.document,
-        usage: result.usage,
+        document: toSafeMetadata(docRecord),
+        usage: computeMemberUsage(nextMine, req.user.uid),
       });
     } catch (err) {
       if (writtenStorageId) {
-        deleteEncryptedDocumentFile(writtenStorageId);
+        await deleteEncryptedObject(writtenStorageId, writtenStorageProvider);
       }
       if (err instanceof VaultError) {
         return res.status(err.statusCode).json({
@@ -225,11 +220,10 @@ router.post(
   }
 );
 
-router.get("/documents/:id", requireAuth, (req, res) => {
+router.get("/documents/:id", requireAuth, async (req, res) => {
   if (requireMemberOnly(req, res)) return;
   try {
-    const allDocs = readCollection(DATA_FILES.medicalDocuments);
-    const doc = allDocs.find((d) => String(d.id) === String(req.params.id));
+    const doc = await findDocumentById(COLLECTIONS.medicalDocuments, req.params.id);
     if (!doc) {
       return res.status(404).json({ success: false, message: "Document not found." });
     }
@@ -245,12 +239,11 @@ router.get("/documents/:id", requireAuth, (req, res) => {
   }
 });
 
-router.get("/documents/:id/download", requireAuth, (req, res) => {
+router.get("/documents/:id/download", requireAuth, async (req, res) => {
   if (requireMemberOnly(req, res)) return;
   try {
     const key = requireVaultKey(process.env);
-    const allDocs = readCollection(DATA_FILES.medicalDocuments);
-    const doc = allDocs.find((d) => String(d.id) === String(req.params.id));
+    const doc = await findDocumentById(COLLECTIONS.medicalDocuments, req.params.id);
     if (!doc) {
       return res.status(404).json({ success: false, message: "Document not found." });
     }
@@ -261,8 +254,8 @@ router.get("/documents/:id/download", requireAuth, (req, res) => {
       });
     }
 
-    const filePath = resolveSafeStoragePath(doc.storageId);
-    if (!fs.existsSync(filePath)) {
+    const packed = await getEncryptedObject(doc.storageId, doc.storageProvider || "");
+    if (!packed) {
       return res.status(404).json({
         success: false,
         code: "STORAGE_FILE_MISSING",
@@ -270,7 +263,6 @@ router.get("/documents/:id/download", requireAuth, (req, res) => {
       });
     }
 
-    const packed = fs.readFileSync(filePath);
     const plain = decryptDocumentBuffer(packed, key);
     const safeDownloadName = sanitizeFilename(doc.originalFilename || doc.displayName);
 
@@ -303,46 +295,39 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
   try {
     const { displayName, category } = req.body || {};
 
-    const result = await withCollectionLock(DATA_FILES.medicalDocuments, () => {
-      const allDocs = readCollection(DATA_FILES.medicalDocuments);
-      const idx = allDocs.findIndex((d) => String(d.id) === String(req.params.id));
-      if (idx === -1) return { errorStatus: 404, errorMessage: "Document not found." };
-
-      const current = allDocs[idx];
-      if (current.ownerMemberId !== req.user.uid) {
-        return {
-          errorStatus: 403,
-          errorMessage: "Not authorized to edit another member's document.",
-        };
-      }
-
-      const next = { ...current };
-      if (displayName !== undefined) {
-        const trimmed = typeof displayName === "string" ? displayName.trim().slice(0, 120) : "";
-        if (!trimmed) {
-          return { errorStatus: 400, errorMessage: "Display name cannot be empty." };
-        }
-        next.displayName = trimmed;
-      }
-      if (category !== undefined) {
-        if (!DOCUMENT_CATEGORIES.has(category)) {
-          return { errorStatus: 400, errorMessage: "Invalid document category." };
-        }
-        next.category = category;
-      }
-
-      next.updatedAt = new Date().toISOString();
-      allDocs[idx] = next;
-      writeCollection(DATA_FILES.medicalDocuments, allDocs);
-      return { document: toSafeMetadata(next) };
-    });
-
-    if (result.errorStatus) {
-      return res.status(result.errorStatus).json({
+    const current = await findDocumentById(COLLECTIONS.medicalDocuments, req.params.id);
+    if (!current) {
+      return res.status(404).json({ success: false, message: "Document not found." });
+    }
+    if (current.ownerMemberId !== req.user.uid) {
+      return res.status(403).json({
         success: false,
-        message: result.errorMessage,
+        message: "Not authorized to edit another member's document.",
       });
     }
+
+    const patch = {};
+    if (displayName !== undefined) {
+      const trimmed = typeof displayName === "string" ? displayName.trim().slice(0, 120) : "";
+      if (!trimmed) {
+        return res.status(400).json({ success: false, message: "Display name cannot be empty." });
+      }
+      patch.displayName = trimmed;
+    }
+    if (category !== undefined) {
+      if (!DOCUMENT_CATEGORIES.has(category)) {
+        return res.status(400).json({ success: false, message: "Invalid document category." });
+      }
+      patch.category = category;
+    }
+
+    patch.updatedAt = new Date().toISOString();
+    const updatedDoc =
+      (await updateDocumentById(COLLECTIONS.medicalDocuments, current.id, patch)) || {
+        ...current,
+        ...patch,
+      };
+    const result = { document: toSafeMetadata(updatedDoc) };
 
     return res.json({
       success: true,
@@ -357,37 +342,26 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
 router.delete("/documents/:id", requireAuth, async (req, res) => {
   if (requireMemberOnly(req, res)) return;
   try {
-    const result = await withCollectionLock(DATA_FILES.medicalDocuments, () => {
-      const allDocs = readCollection(DATA_FILES.medicalDocuments);
-      const target = allDocs.find((d) => String(d.id) === String(req.params.id));
-      if (!target) return { errorStatus: 404, errorMessage: "Document not found." };
-      if (target.ownerMemberId !== req.user.uid) {
-        return {
-          errorStatus: 403,
-          errorMessage: "Not authorized to delete another member's document.",
-        };
-      }
-
-      const nextList = allDocs.filter((d) => String(d.id) !== String(req.params.id));
-      writeCollection(DATA_FILES.medicalDocuments, nextList);
-      return {
-        deletedStorageId: target.storageId,
-        usage: computeMemberUsage(nextList, req.user.uid),
-      };
-    });
-
-    if (result.errorStatus) {
-      return res.status(result.errorStatus).json({
+    const target = await findDocumentById(COLLECTIONS.medicalDocuments, req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: "Document not found." });
+    }
+    if (target.ownerMemberId !== req.user.uid) {
+      return res.status(403).json({
         success: false,
-        message: result.errorMessage,
+        message: "Not authorized to delete another member's document.",
       });
     }
 
-    deleteEncryptedDocumentFile(result.deletedStorageId);
+    await deleteDocumentById(COLLECTIONS.medicalDocuments, target.id);
+    await deleteEncryptedObject(target.storageId, target.storageProvider || "");
+    const remaining = await listDocuments(COLLECTIONS.medicalDocuments, {
+      ownerMemberId: req.user.uid,
+    });
     return res.json({
       success: true,
       message: "Document permanently deleted from your vault.",
-      usage: result.usage,
+      usage: computeMemberUsage(remaining, req.user.uid),
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to delete document." });

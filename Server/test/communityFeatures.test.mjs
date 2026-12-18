@@ -49,9 +49,20 @@ test("Appointment Requests & Health Camp Registration end-to-end", async () => {
   const testSecret = "test-secret-key-123";
   process.env.SESSION_SECRET = testSecret;
 
+  const seedUsers = [
+    { id: "worker-test-1", name: "Test Worker", email: "worker@bitsync.in", role: "worker", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+    { id: "member-test-a", name: "Member A", email: "membera@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+    { id: "member-test-b", name: "Member B", email: "memberb@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+  ];
+
   const serverProc = spawn(process.execPath, ["server.js"], {
     cwd: serverDir,
-    env: { ...process.env, PORT: String(testPort), SESSION_SECRET: testSecret },
+    env: {
+      ...process.env,
+      PORT: String(testPort),
+      SESSION_SECRET: testSecret,
+      MONGODB_TEST_SEED_USERS: JSON.stringify(seedUsers),
+    },
     stdio: "ignore",
   });
 

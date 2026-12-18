@@ -12,7 +12,7 @@ import {
 import { NearbyFacilitiesError } from "../services/nearbyFacilitiesService.js";
 
 const router = express.Router();
-const bridgeRateLimiter = createAiRateLimiter({ windowMs: 60_000, maxRequests: 40 });
+const bridgeRateLimiter = createAiRateLimiter({ windowMs: 60_000, maxRequests: 40, scope: "location-bridge" });
 
 function handleBridgeError(res, error) {
   if (error instanceof LocationBridgeError || error instanceof NearbyFacilitiesError) {
@@ -29,9 +29,9 @@ function handleBridgeError(res, error) {
   });
 }
 
-router.post("/location-bridge/create", requireAuth, bridgeRateLimiter, (req, res) => {
+router.post("/location-bridge/create", requireAuth, bridgeRateLimiter, async (req, res) => {
   try {
-    const created = createPairingSession(req.user.uid);
+    const created = await createPairingSession(req.user.uid);
     return res.status(201).json({
       success: true,
       ...created,
@@ -41,9 +41,9 @@ router.post("/location-bridge/create", requireAuth, bridgeRateLimiter, (req, res
   }
 });
 
-router.get("/location-bridge/:token/status", requireAuth, (req, res) => {
+router.get("/location-bridge/:token/status", requireAuth, async (req, res) => {
   try {
-    const status = pollPairingStatus(req.params.token, req.user.uid);
+    const status = await pollPairingStatus(req.params.token, req.user.uid);
     return res.json({
       success: true,
       ...status,
@@ -53,9 +53,9 @@ router.get("/location-bridge/:token/status", requireAuth, (req, res) => {
   }
 });
 
-router.post("/location-bridge/:token/connect", requireAuth, bridgeRateLimiter, (req, res) => {
+router.post("/location-bridge/:token/connect", requireAuth, bridgeRateLimiter, async (req, res) => {
   try {
-    const result = markPhoneConnected(req.params.token, req.user.uid);
+    const result = await markPhoneConnected(req.params.token, req.user.uid);
     return res.json({
       success: true,
       ...result,
@@ -65,9 +65,9 @@ router.post("/location-bridge/:token/connect", requireAuth, bridgeRateLimiter, (
   }
 });
 
-router.post("/location-bridge/:token/submit", requireAuth, bridgeRateLimiter, (req, res) => {
+router.post("/location-bridge/:token/submit", requireAuth, bridgeRateLimiter, async (req, res) => {
   try {
-    const result = submitPhoneLocation(req.params.token, req.user.uid, req.body || {});
+    const result = await submitPhoneLocation(req.params.token, req.user.uid, req.body || {});
     return res.json({
       success: true,
       ...result,
@@ -77,9 +77,9 @@ router.post("/location-bridge/:token/submit", requireAuth, bridgeRateLimiter, (r
   }
 });
 
-router.delete("/location-bridge/:token", requireAuth, (req, res) => {
+router.delete("/location-bridge/:token", requireAuth, async (req, res) => {
   try {
-    const result = cancelPairingSession(req.params.token, req.user.uid);
+    const result = await cancelPairingSession(req.params.token, req.user.uid);
     return res.json({
       success: true,
       ...result,

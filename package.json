@@ -11,14 +11,20 @@
     "update:osm-healthcare": "node Server/scripts/updateOsmHealthcare.mjs"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "google-auth-library": "^11.4.0",
+    "groq-sdk": "^1.6.0",
     "leaflet": "^1.9.4",
+    "mongodb": "^7.10.0",
+    "osm-pbf-parser": "^2.3.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "resend": "^6.19.0"
+    "resend": "^6.19.0",
+    "through2": "^5.0.13"
   },
   "devDependencies": {
     "@types/react": "^19.2.17",

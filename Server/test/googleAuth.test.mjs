@@ -97,7 +97,7 @@ test("verifyGoogleIdToken accepts valid token and rejects invalid, expired, wron
   );
 });
 
-test("authenticateGoogleUser handles new Google user, existing Google user, and protects existing password accounts", () => {
+test("authenticateGoogleUser handles new Google user, existing Google user, and protects existing password accounts", async () => {
   let store = [
     {
       id: "1",
@@ -114,7 +114,7 @@ test("authenticateGoogleUser handles new Google user, existing Google user, and 
   };
 
   // 1. New Google user
-  const firstLogin = authenticateGoogleUser({
+  const firstLogin = await authenticateGoogleUser({
     payload: {
       sub: "sub-new-001",
       email: "googleuser@gmail.com",
@@ -133,7 +133,7 @@ test("authenticateGoogleUser handles new Google user, existing Google user, and 
   assert.equal(store.length, 2);
 
   // 2. Existing Google user
-  const secondLogin = authenticateGoogleUser({
+  const secondLogin = await authenticateGoogleUser({
     payload: {
       sub: "sub-new-001",
       email: "googleuser@gmail.com",
@@ -150,7 +150,7 @@ test("authenticateGoogleUser handles new Google user, existing Google user, and 
   assert.equal(store.length, 2);
 
   // 3. Existing email/password account is never overwritten or merged
-  assert.throws(
+  await assert.rejects(
     () =>
       authenticateGoogleUser({
         payload: {
@@ -169,7 +169,7 @@ test("authenticateGoogleUser handles new Google user, existing Google user, and 
   assert.equal(store[0].googleSub, undefined);
 });
 
-test("Health Worker domain validation enforces exact @bitsathy.ac.in domain", () => {
+test("Health Worker domain validation enforces exact @bitsathy.ac.in domain", async () => {
   assert.equal(isAllowedWorkerEmail("nurse@bitsathy.ac.in"), true);
   assert.equal(isAllowedWorkerEmail("  NURSE@BITSATHY.AC.IN "), true);
   assert.equal(isAllowedWorkerEmail("nurse@gmail.com"), false);
@@ -185,7 +185,7 @@ test("Health Worker domain validation enforces exact @bitsathy.ac.in domain", ()
   };
 
   // Valid @bitsathy.ac.in worker via Google
-  const workerRes = authenticateGoogleUser({
+  const workerRes = await authenticateGoogleUser({
     payload: {
       sub: "sub-worker-001",
       email: "healthworker@bitsathy.ac.in",
@@ -200,7 +200,7 @@ test("Health Worker domain validation enforces exact @bitsathy.ac.in domain", ()
   assert.equal(workerRes.user.role, "worker");
 
   // Existing worker login via Google
-  const existingWorkerRes = authenticateGoogleUser({
+  const existingWorkerRes = await authenticateGoogleUser({
     payload: {
       sub: "sub-worker-001",
       email: "healthworker@bitsathy.ac.in",
@@ -215,7 +215,7 @@ test("Health Worker domain validation enforces exact @bitsathy.ac.in domain", ()
   assert.equal(existingWorkerRes.user.role, "worker");
 
   // Unrelated domain rejected for worker
-  assert.throws(
+  await assert.rejects(
     () =>
       authenticateGoogleUser({
         payload: {
@@ -236,7 +236,7 @@ test("Health Worker domain validation enforces exact @bitsathy.ac.in domain", ()
   );
 
   // Lookalike domain rejected for worker
-  assert.throws(
+  await assert.rejects(
     () =>
       authenticateGoogleUser({
         payload: {
@@ -257,7 +257,7 @@ test("Health Worker domain validation enforces exact @bitsathy.ac.in domain", ()
   );
 
   // College email signing in as member does NOT silently assign worker role
-  const memberCollegeRes = authenticateGoogleUser({
+  const memberCollegeRes = await authenticateGoogleUser({
     payload: {
       sub: "sub-member-college",
       email: "student@bitsathy.ac.in",

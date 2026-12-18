@@ -81,6 +81,12 @@ test("Medical Document Vault APIs enforce encryption, ownership, role isolation,
       PORT: String(testPort),
       SESSION_SECRET: testSecret,
       VAULT_ENCRYPTION_KEY: testVaultKey,
+      MONGODB_TEST_SEED_USERS: JSON.stringify([
+        { id: "member-p8-a", name: "Member P8 A", email: "a@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        { id: "member-p8-b", name: "Member P8 B", email: "b@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        { id: "worker-p8", name: "Worker P8", email: "w@bitsathy.ac.in", role: "worker", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        { id: "admin-p8", name: "Admin P8", email: "adm@bitsathy.ac.in", role: "admin", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+      ]),
     },
     stdio: "ignore",
   });

@@ -2,9 +2,7 @@ import dotenv from "dotenv";
 import express from "express";
 import cors from "cors";
 import bcrypt from "bcryptjs";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
+import crypto from "crypto";
 import { screenEmergency } from "./services/emergencyScreening.js";
 import { detectConversationLanguage } from "./services/languageDetection.js";
 import {
@@ -20,6 +18,19 @@ import {
   isAllowedWorkerEmail,
   verifyGoogleIdToken,
 } from "./services/googleAuthService.js";
+import {
+  createPasswordResetRecord,
+  consumePasswordResetRecord,
+  deletePasswordResetRecord,
+  findPasswordResetRecord,
+  findUserByEmail,
+  findUserById,
+  incrementPasswordResetAttempts,
+  insertUser,
+  listUsers,
+  normalizeEmail,
+  updateUserById,
+} from "./services/userRepository.js";
 import dataRoutes from "./routes/dataRoutes.js";
 import nearbyRoutes from "./routes/nearbyRoutes.js";
 import locationBridgeRoutes from "./routes/locationBridgeRoutes.js";
@@ -30,6 +41,9 @@ import phase6Routes from "./routes/phase6Routes.js";
 import phase7Routes from "./routes/phase7Routes.js";
 import phase8Routes from "./routes/phase8Routes.js";
 import { validateProductionVaultKey } from "./services/vaultCryptoService.js";
+import { validateVaultStorageConfig } from "./services/vaultObjectStorage.js";
+import { requireMongoConfig } from "./services/mongoDatabase.js";
+import { COLLECTIONS, insertDocument, listDocuments } from "./services/mongoRepository.js";
 import { ensureDataFiles } from "./services/dataStore.js";
 import { requireAuth, requireRole } from "./middleware/authMiddleware.js";
 
@@ -121,15 +135,12 @@ app.use((err, req, res, next) => {
 
 
 // ==========================================
-// FILE PATH SETUP
+// FILE PATH SETUP (NON-PRODUCTION FIXTURES)
 // ==========================================
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const usersFile = path.join(__dirname, "users.json");
-const facilitiesFile = path.join(__dirname, "facilities.json");
-
-ensureDataFiles();
+if ((process.env.NODE_ENV || "").trim().toLowerCase() !== "production") {
+  ensureDataFiles();
+}
 app.use("/api", dataRoutes);
 app.use("/api", nearbyRoutes);
 app.use("/api", locationBridgeRoutes);
@@ -145,108 +156,12 @@ app.use("/api", phase8Routes);
 
 
 // ==========================================
-// CREATE FILES IF THEY DON'T EXIST
-// ==========================================
-
-if (!fs.existsSync(usersFile)) {
-
-    fs.writeFileSync(
-        usersFile,
-        JSON.stringify([], null, 2)
-    );
-
-}
-
-if (!fs.existsSync(facilitiesFile)) {
-
-    fs.writeFileSync(
-        facilitiesFile,
-        JSON.stringify([], null, 2)
-    );
-
-}
-
-
-// ==========================================
 // USER HELPER FUNCTIONS
 // ==========================================
 
-function getUsers() {
-
-    try {
-
-        const data = fs.readFileSync(
-            usersFile,
-            "utf-8"
-        );
-
-        return JSON.parse(data);
-
-    } catch (error) {
-
-        console.error("Unable to read users file.");
-
-        return [];
-
-    }
-
-}
-
-
-function saveUsers(users) {
-
-    fs.writeFileSync(
-        usersFile,
-        JSON.stringify(
-            users,
-            null,
-            2
-        )
-    );
-
-}
-
-
 // ==========================================
-// FACILITY HELPER FUNCTIONS
+// FACILITY HELPER FUNCTIONS (LEGACY ALIAS)
 // ==========================================
-
-function getFacilities() {
-
-    try {
-
-        const data = fs.readFileSync(
-            facilitiesFile,
-            "utf-8"
-        );
-
-        return JSON.parse(data);
-
-    } catch (error) {
-
-        console.error(
-            "Unable to read facilities file."
-        );
-
-        return [];
-
-    }
-
-}
-
-
-function saveFacilities(facilities) {
-
-    fs.writeFileSync(
-        facilitiesFile,
-        JSON.stringify(
-            facilities,
-            null,
-            2
-        )
-    );
-
-}
 
 
 // ==========================================
@@ -268,7 +183,9 @@ app.get("/", (req, res) => {
 // REGISTER
 // ==========================================
 
-app.post("/register", async (req, res) => {
+const authRateLimiter = createAiRateLimiter({ scope: "auth", windowMs: 60_000, maxRequests: 60 });
+
+app.post("/register", authRateLimiter, async (req, res) => {
 
     try {
 
@@ -356,35 +273,6 @@ app.post("/register", async (req, res) => {
 
 
         // --------------------------------------
-        // GET USERS
-        // --------------------------------------
-
-        const users = getUsers();
-
-
-        // --------------------------------------
-        // CHECK EXISTING USER
-        // --------------------------------------
-
-        const existingUser =
-            users.find(
-                user =>
-                    user.email === normalizedEmail
-            );
-
-
-        if (existingUser) {
-
-            return res.status(409).json({
-                success: false,
-                message:
-                    "An account with this email already exists."
-            });
-
-        }
-
-
-        // --------------------------------------
         // HASH PASSWORD
         // --------------------------------------
 
@@ -432,17 +320,17 @@ app.post("/register", async (req, res) => {
         // SAVE USER
         // --------------------------------------
 
-        users.push(newUser);
-
-        saveUsers(users);
-
-
-        console.log("--------------------------------");
-        console.log("NEW USER REGISTERED");
-        console.log("Name:", newUser.name);
-        console.log("Email:", newUser.email);
-        console.log("Role:", newUser.role);
-        console.log("--------------------------------");
+        try {
+          await insertUser(newUser);
+        } catch (error) {
+          if (error?.code === 11000) {
+            return res.status(409).json({
+              success: false,
+              message: "An account with this email already exists.",
+            });
+          }
+          throw error;
+        }
 
 
         return res.status(201).json({
@@ -473,10 +361,7 @@ app.post("/register", async (req, res) => {
 
     } catch (error) {
 
-        console.error(
-            "REGISTER ERROR:",
-            error
-        );
+        console.error("REGISTER ERROR:", error?.code || "DATABASE_ERROR");
 
 
         return res.status(500).json({
@@ -497,7 +382,7 @@ app.post("/register", async (req, res) => {
 // LOGIN
 // ==========================================
 
-app.post("/login", async (req, res) => {
+app.post("/login", authRateLimiter, async (req, res) => {
 
     try {
 
@@ -538,15 +423,7 @@ app.post("/login", async (req, res) => {
         // FIND USER
         // --------------------------------------
 
-        const users = getUsers();
-
-
-        const user =
-            users.find(
-                existingUser =>
-                    existingUser.email ===
-                    normalizedEmail
-            );
+        const user = await findUserByEmail(normalizedEmail);
 
 
         if (!user) {
@@ -611,8 +488,10 @@ app.post("/login", async (req, res) => {
 
                 success: false,
 
+                code: "PASSWORD_NOT_SET",
+
                 message:
-                    "This account uses Google Sign-In. Please click Continue with Google."
+                    "No password is set for this account yet. Use Forgot / Set Password to create a password, or continue with Google."
 
             });
 
@@ -686,10 +565,7 @@ app.post("/login", async (req, res) => {
 
     } catch (error) {
 
-        console.error(
-            "LOGIN ERROR:",
-            error
-        );
+        console.error("LOGIN ERROR:", error?.code || "DATABASE_ERROR");
 
 
         return res.status(500).json({
@@ -710,7 +586,7 @@ app.post("/login", async (req, res) => {
 // GOOGLE SIGN-IN AUTHENTICATION
 // ==========================================
 
-app.post("/auth/google", async (req, res) => {
+app.post("/auth/google", authRateLimiter, async (req, res) => {
   try {
     // CSRF protection: require explicit custom request header or allowed origin
     const requestedWith = (req.headers["x-requested-with"] || "").toString();
@@ -733,21 +609,41 @@ app.post("/auth/google", async (req, res) => {
       });
     }
 
-    if (role !== "member" && role !== "worker") {
+    if (role !== "member" && role !== "worker" && role !== "admin") {
       return res.status(400).json({
         success: false,
         code: "INVALID_ROLE",
-        message: "Please select a valid role (member or worker).",
+        message: "Please select a valid role (member, worker, or admin).",
       });
     }
 
     const verifiedPayload = await verifyGoogleIdToken(idToken);
-    const { isNewUser, user } = authenticateGoogleUser({
+    const { isNewUser, user } = await authenticateGoogleUser({
       payload: verifiedPayload,
       role,
-      getUsers,
-      saveUsers,
     });
+
+    if (user.accountStatus === "deactivated") {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_DEACTIVATED",
+        message: "This account has been deactivated by an administrator.",
+      });
+    }
+
+    if (
+      user.role === "worker" &&
+      (user.approvalStatus === "pending" || user.approvalStatus === "rejected")
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: "WORKER_APPROVAL_REQUIRED",
+        message:
+          user.approvalStatus === "rejected"
+            ? `Your Health Worker application was rejected.${user.rejectionReason ? ` Reason: ${user.rejectionReason}` : ""}`
+            : "Your Health Worker account is pending administrator approval.",
+      });
+    }
 
     const sessionToken = createSessionToken(user);
 
@@ -792,17 +688,204 @@ app.post("/auth/logout", (req, res) => {
 });
 
 // ==========================================
+// PASSWORD RESET & SETUP (DUAL AUTH SUPPORT)
+// ==========================================
+
+const RESET_TTL_MS = 10 * 60 * 1000;
+
+function hashResetCode(code) {
+  return crypto.createHash("sha256").update(String(code)).digest("hex");
+}
+
+app.post("/auth/password-reset/request", authRateLimiter, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    const role = (req.body?.role || "").trim().toLowerCase();
+
+    if (!email || !["member", "worker", "admin"].includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid email and role are required.",
+      });
+    }
+
+    const user = await findUserByEmail(email);
+
+    if (user && user.role === role && user.accountStatus !== "deactivated" && process.env.RESEND_API_KEY) {
+      const code = String(crypto.randomInt(100000, 999999));
+      const key = `${role}:${email}`;
+      await createPasswordResetRecord({
+        key,
+        email,
+        role,
+        codeHash: hashResetCode(code),
+        expiresAt: new Date(Date.now() + RESET_TTL_MS),
+      });
+
+      try {
+        const { Resend } = await import("resend");
+        const resend = new Resend(process.env.RESEND_API_KEY);
+        const { error: sendError } = await resend.emails.send({
+          from: process.env.RESEND_FROM_EMAIL || "SwasthyaConnect <onboarding@resend.dev>",
+          to: email,
+          subject: "SwasthyaConnect Password Reset Code",
+          text: `Your SwasthyaConnect password reset code is: ${code}. It expires in 10 minutes.`,
+        });
+        if (sendError) throw sendError;
+      } catch {
+        await deletePasswordResetRecord(key);
+        console.error("PASSWORD RESET EMAIL ERROR: delivery failed");
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: "If a matching account exists, a 6-digit verification code has been issued.",
+    });
+  } catch (error) {
+    console.error("PASSWORD RESET REQUEST ERROR:", error?.code || "DATABASE_OR_EMAIL_ERROR");
+    return res.status(500).json({
+      success: false,
+      message: "Unable to process password reset request.",
+    });
+  }
+});
+
+app.post("/auth/password-reset/confirm", authRateLimiter, async (req, res) => {
+  try {
+    const email = normalizeEmail(req.body?.email);
+    const role = (req.body?.role || "").trim().toLowerCase();
+    const code = (req.body?.code || "").trim();
+    const newPassword = req.body?.newPassword || "";
+
+    if (!email || !["member", "worker", "admin"].includes(role) || !code || !newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: "Email, role, verification code, and new password are required.",
+      });
+    }
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must contain at least 6 characters.",
+      });
+    }
+
+    const key = `${role}:${email}`;
+    const entry = await findPasswordResetRecord(key);
+    if (!entry || new Date(entry.expiresAt).getTime() < Date.now()) {
+      await deletePasswordResetRecord(key);
+      return res.status(400).json({
+        success: false,
+        message: "Verification code is invalid or has expired.",
+      });
+    }
+
+    if (entry.attempts >= 5) {
+      await deletePasswordResetRecord(key);
+      return res.status(429).json({
+        success: false,
+        message: "Too many invalid attempts. Please request a new verification code.",
+      });
+    }
+
+    if (entry.codeHash !== hashResetCode(code)) {
+      await incrementPasswordResetAttempts(key, entry.attempts);
+      return res.status(400).json({
+        success: false,
+        message: "Incorrect verification code.",
+      });
+    }
+
+    const consumed = await consumePasswordResetRecord(key, hashResetCode(code));
+    if (!consumed) {
+      return res.status(400).json({
+        success: false,
+        message: "Verification code is invalid or has expired.",
+      });
+    }
+
+    const user = await findUserByEmail(email);
+    if (!user || user.role !== role || user.accountStatus === "deactivated") {
+      await deletePasswordResetRecord(key);
+      return res.status(404).json({
+        success: false,
+        message: "Account not found or deactivated.",
+      });
+    }
+
+    const password = await bcrypt.hash(newPassword, 10);
+    await updateUserById(user.id, {
+      password,
+      authProvider: user.googleSub ? "dual" : "local",
+    }, { onlyActive: true });
+    await deletePasswordResetRecord(key);
+
+    return res.json({
+      success: true,
+      message: "Password updated successfully. You can now sign in with your email and password.",
+    });
+  } catch (error) {
+    console.error("PASSWORD RESET CONFIRM ERROR:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to reset password.",
+    });
+  }
+});
+
+app.post("/auth/set-password", authRateLimiter, requireAuth, async (req, res) => {
+  try {
+    const newPassword = req.body?.newPassword || "";
+    if (typeof newPassword !== "string" || newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must contain at least 6 characters.",
+      });
+    }
+
+    const user = await findUserById(req.user?.uid);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "Account not found.",
+      });
+    }
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    user.authProvider = user.googleSub ? "dual" : "local";
+    await updateUserById(user.id, {
+      password: user.password,
+      authProvider: user.authProvider,
+    }, { onlyActive: true });
+
+    return res.json({
+      success: true,
+      message: "Password saved. You can now sign in with Email & Password as well as Google.",
+      authProvider: user.authProvider,
+    });
+  } catch (error) {
+    console.error("SET PASSWORD ERROR:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to save password.",
+    });
+  }
+});
+
+// ==========================================
 // GET USERS
 // ==========================================
 // Used by the Health Worker dashboard
 // to see registered community members.
 // ==========================================
 
-app.get("/users", requireAuth, requireRole("worker"), (req, res) => {
+app.get("/users", requireAuth, requireRole("worker"), async (req, res) => {
 
     try {
 
-        const users = getUsers();
+        const users = await listUsers();
 
 
         const safeUsers =
@@ -838,10 +921,7 @@ app.get("/users", requireAuth, requireRole("worker"), (req, res) => {
 
     } catch (error) {
 
-        console.error(
-            "USERS ERROR:",
-            error
-        );
+        console.error("USERS ERROR:", error?.code || "DATABASE_ERROR");
 
 
         return res.status(500).json({
@@ -860,12 +940,11 @@ app.get("/users", requireAuth, requireRole("worker"), (req, res) => {
 // GET FACILITIES
 // ==========================================
 
-app.get("/facilities", (req, res) => {
+app.get("/facilities", async (req, res) => {
 
     try {
 
-        const facilities =
-            getFacilities();
+        const facilities = await listDocuments(COLLECTIONS.facilities, {}, { sort: { createdAt: -1 } });
 
         return res.json({
 
@@ -902,7 +981,7 @@ app.get("/facilities", (req, res) => {
 // ADD FACILITY
 // ==========================================
 
-app.post("/facilities", (req, res) => {
+app.post("/facilities", requireAuth, requireRole("worker"), async (req, res) => {
 
     try {
 
@@ -935,16 +1014,12 @@ app.post("/facilities", (req, res) => {
         }
 
 
-        const facilities =
-            getFacilities();
-
-
         // CREATE FACILITY
 
         const newFacility = {
 
             id:
-                Date.now().toString(),
+                `fac-${Date.now()}`,
 
             name:
                 name.trim(),
@@ -958,6 +1033,9 @@ app.post("/facilities", (req, res) => {
             phone:
                 phone.trim(),
 
+            createdBy:
+                req.user.uid,
+
             createdAt:
                 new Date().toISOString()
 
@@ -966,13 +1044,7 @@ app.post("/facilities", (req, res) => {
 
         // SAVE FACILITY
 
-        facilities.push(
-            newFacility
-        );
-
-        saveFacilities(
-            facilities
-        );
+        await insertDocument(COLLECTIONS.facilities, newFacility);
 
 
         console.log(
@@ -1175,6 +1247,21 @@ const vaultKeyCheck = validateProductionVaultKey(process.env);
 if (!vaultKeyCheck.valid) {
   console.error(`STARTUP ERROR: ${vaultKeyCheck.reason}`);
   process.exit(1);
+}
+
+const vaultStorageCheck = validateVaultStorageConfig(process.env);
+if (!vaultStorageCheck.valid) {
+  console.error(`STARTUP ERROR: ${vaultStorageCheck.reason}`);
+  process.exit(1);
+}
+
+if ((process.env.NODE_ENV || "").trim().toLowerCase() === "production") {
+  try {
+    requireMongoConfig(process.env);
+  } catch (err) {
+    console.error(`STARTUP ERROR: ${err.message}`);
+    process.exit(1);
+  }
 }
 
 const server = app.listen(PORT, () => {

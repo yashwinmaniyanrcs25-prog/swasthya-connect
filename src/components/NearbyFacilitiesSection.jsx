@@ -152,8 +152,8 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
     // Search center marker
     L.circleMarker([mapCenter.lat, mapCenter.lng], {
       radius: 8,
-      color: "#38bdf8",
-      fillColor: "#0284c7",
+      color: "#f5f5f5",
+      fillColor: "#d0d0d0",
       fillOpacity: 0.9,
       weight: 2,
     })
@@ -163,8 +163,8 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
     // Search radius circle
     L.circle([mapCenter.lat, mapCenter.lng], {
       radius,
-      color: "#35eb96",
-      fillColor: "#35eb96",
+      color: "#bdbdbd",
+      fillColor: "#f5f5f5",
       fillOpacity: 0.06,
       weight: 1,
     }).addTo(layer);
@@ -176,8 +176,8 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
       bounds.push([item.lat, item.lng]);
       const marker = L.circleMarker([item.lat, item.lng], {
         radius: 7,
-        color: "#35eb96",
-        fillColor: "#10b981",
+        color: "#f5f5f5",
+        fillColor: "#bdbdbd",
         fillOpacity: 0.9,
         weight: 2,
       });
@@ -673,7 +673,10 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
             onClick={handleUseCurrentLocation}
             disabled={locating || loading}
           >
-            <span>📍</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M12 21s-6-5.686-6-10a6 6 0 1 1 12 0c0 4.314-6 10-6 10z" />
+              <circle cx="12" cy="11" r="2" />
+            </svg>
             <span>{locating ? locatingHint || "Acquiring Location..." : "Use My Current Location"}</span>
           </button>
 
@@ -683,7 +686,10 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
             onClick={handleStartPhoneBridge}
             disabled={loading}
           >
-            <span>📱</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <rect x="6" y="2" width="12" height="20" rx="2" />
+              <line x1="12" y1="18" x2="12.01" y2="18" />
+            </svg>
             <span>Get Accurate Location From Phone</span>
           </button>
 

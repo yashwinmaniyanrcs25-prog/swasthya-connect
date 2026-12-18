@@ -160,3 +160,28 @@ All persistent state lives in `Server/*.json` (`users.json`, `facilities.json`, 
 4. Verify `GET /health` returns `{ status: "ok" }` and `ALLOWED_ORIGINS` matches your HTTPS frontend origin.
 5. Verify Google OAuth Authorized JavaScript Origins include the exact HTTPS frontend origin.
 6. Verify mobile testing uses HTTPS (`navigator.geolocation` requires a secure context).
+
+---
+
+## Vercel Deployment (One-Day Faculty Demo)
+
+For a standalone public frontend demonstration on **Vercel** (without deploying the Express backend or migrating JSON storage), SwasthyaConnect includes an isolated `DEMO_MODE` (`src/config/demoMode.js`, `src/demo/demoData.js`, `src/demo/demoApiHandler.js`) and `vercel.json` SPA routing.
+
+### Exact Vercel Project Settings
+- **Import Git Repository:** `https://github.com/yashwinmaniyanrcs25-prog/swasthya-connect`
+- **Framework Preset:** `Vite`
+- **Root Directory:** `./` (repository root)
+- **Install Command:** `npm install`
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+
+### Vercel Environment Variables
+Add the following in **Project Settings → Environment Variables**:
+- `VITE_DEMO_MODE` = `true` *(enables realistic fictional demo data across dashboards, facilities, appointments, health education, document vault, and Swasthya AI without a live backend)*
+- Leave `VITE_API_BASE_URL` unset in standalone Demo Mode (or set it to your deployed Express URL and set `VITE_DEMO_MODE=false` when connecting to a live backend).
+
+### Demo Credentials (Faculty Walkthrough)
+In Demo Mode, the Access Gateway displays a **Demo Mode Active** panel with **Fill Demo Credentials** and **One-Click Demo Sign In**:
+- **Community Member:** `demo.member@swasthyaconnect.demo` / `DemoMember@2026`
+- **Health Worker:** `demo.worker@bitsathy.ac.in` / `DemoWorker@2026`
+- **Administrator:** `demo.admin@swasthyaconnect.demo` / `DemoAdmin@2026`

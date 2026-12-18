@@ -1,11 +1,14 @@
 import express from "express";
 import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+import { findUserById } from "../services/userRepository.js";
 import {
-  createNotification,
-  DATA_FILES,
-  readCollection,
-  writeCollection,
-} from "../services/dataStore.js";
+  COLLECTIONS,
+  createNotificationRecord,
+  findDocumentById,
+  insertDocument,
+  listDocuments,
+  updateDocumentById,
+} from "../services/mongoRepository.js";
 
 const router = express.Router();
 
@@ -23,9 +26,8 @@ const REGISTRATION_STATUSES = new Set([
   "Completed",
 ]);
 
-function getAuthenticatedMemberProfile(uid) {
-  const users = readCollection(DATA_FILES.users);
-  const user = users.find((u) => u.id === uid);
+async function getAuthenticatedMemberProfile(uid) {
+  const user = await findUserById(uid);
   return {
     id: uid,
     name: user?.name || "Community Member",
@@ -55,13 +57,13 @@ function isPastDateString(dateStr) {
 // APPOINTMENT REQUESTS
 // ==========================================
 
-router.get("/appointments", requireAuth, (req, res) => {
+router.get("/appointments", requireAuth, async (req, res) => {
   try {
-    let items = readCollection(DATA_FILES.appointments);
-
-    if (req.user.role !== "worker") {
-      items = items.filter((a) => a.memberId === req.user.uid);
-    }
+    let items = await listDocuments(
+      COLLECTIONS.appointments,
+      req.user.role !== "worker" ? { memberId: req.user.uid } : {},
+      { sort: { createdAt: -1 } }
+    );
 
     const statusFilter = (req.query.status || "").toString().trim();
     const dateFilter = (req.query.date || "").toString().trim();
@@ -87,10 +89,9 @@ router.get("/appointments", requireAuth, (req, res) => {
   }
 });
 
-router.get("/appointments/:id", requireAuth, (req, res) => {
+router.get("/appointments/:id", requireAuth, async (req, res) => {
   try {
-    const items = readCollection(DATA_FILES.appointments);
-    const appt = items.find((a) => String(a.id) === String(req.params.id));
+    const appt = await findDocumentById(COLLECTIONS.appointments, req.params.id);
     if (!appt) {
       return res.status(404).json({ success: false, message: "Appointment request not found." });
     }
@@ -106,7 +107,7 @@ router.get("/appointments/:id", requireAuth, (req, res) => {
   }
 });
 
-router.post("/appointments", requireAuth, requireRole("member"), (req, res) => {
+router.post("/appointments", requireAuth, requireRole("member"), async (req, res) => {
   try {
     const { facilityId, preferredDate, preferredTime, reason } = req.body || {};
 
@@ -139,8 +140,7 @@ router.post("/appointments", requireAuth, requireRole("member"), (req, res) => {
       });
     }
 
-    const facilities = readCollection(DATA_FILES.facilities);
-    const facility = facilities.find((f) => String(f.id) === String(facilityId));
+    const facility = await findDocumentById(COLLECTIONS.facilities, String(facilityId));
     if (!facility) {
       return res.status(404).json({
         success: false,
@@ -148,10 +148,9 @@ router.post("/appointments", requireAuth, requireRole("member"), (req, res) => {
       });
     }
 
-    const appointments = readCollection(DATA_FILES.appointments);
+    const appointments = await listDocuments(COLLECTIONS.appointments, { memberId: req.user.uid });
     const duplicate = appointments.find(
       (a) =>
-        a.memberId === req.user.uid &&
         String(a.facilityId) === String(facility.id) &&
         a.preferredDate === preferredDate.trim() &&
         a.preferredTime === preferredTime.trim() &&
@@ -165,7 +164,7 @@ router.post("/appointments", requireAuth, requireRole("member"), (req, res) => {
       });
     }
 
-    const member = getAuthenticatedMemberProfile(req.user.uid);
+    const member = await getAuthenticatedMemberProfile(req.user.uid);
     const nowIso = new Date().toISOString();
 
     const newAppt = {
@@ -185,10 +184,9 @@ router.post("/appointments", requireAuth, requireRole("member"), (req, res) => {
       updatedAt: nowIso,
     };
 
-    appointments.unshift(newAppt);
-    writeCollection(DATA_FILES.appointments, appointments);
+    await insertDocument(COLLECTIONS.appointments, newAppt);
 
-    createNotification({
+    await createNotificationRecord({
       title: "New Appointment Request",
       message: `${member.name} requested an appointment at ${facility.name} on ${newAppt.preferredDate} (${newAppt.preferredTime}).`,
       targetRole: "worker",
@@ -208,7 +206,7 @@ router.post("/appointments", requireAuth, requireRole("member"), (req, res) => {
   }
 });
 
-router.patch("/appointments/:id/status", requireAuth, (req, res) => {
+router.patch("/appointments/:id/status", requireAuth, async (req, res) => {
   try {
     const { status, rejectionReason } = req.body || {};
     if (!APPOINTMENT_STATUSES.has(status)) {
@@ -218,16 +216,13 @@ router.patch("/appointments/:id/status", requireAuth, (req, res) => {
       });
     }
 
-    const appointments = readCollection(DATA_FILES.appointments);
-    const idx = appointments.findIndex((a) => String(a.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.appointments, req.params.id);
+    if (!current) {
       return res.status(404).json({
         success: false,
         message: "Appointment request not found.",
       });
     }
-
-    const current = appointments[idx];
 
     if (req.user.role === "member") {
       if (current.memberId !== req.user.uid) {
@@ -268,17 +263,18 @@ router.patch("/appointments/:id/status", requireAuth, (req, res) => {
       });
     }
 
-    appointments[idx] = {
-      ...current,
+    const patch = {
       status,
       rejectionReason: trimmedRejection,
       updatedAt: new Date().toISOString(),
     };
-
-    writeCollection(DATA_FILES.appointments, appointments);
+    const updatedAppt = (await updateDocumentById(COLLECTIONS.appointments, current.id, patch)) || {
+      ...current,
+      ...patch,
+    };
 
     if (req.user.role === "worker") {
-      createNotification({
+      await createNotificationRecord({
         title: `Appointment ${status}`,
         message: `Your appointment request at ${current.facilityName} (${current.preferredDate}) is now ${status}.${trimmedRejection ? ` Reason: ${trimmedRejection}` : ""}`,
         targetRole: "member",
@@ -286,7 +282,7 @@ router.patch("/appointments/:id/status", requireAuth, (req, res) => {
         type: "appointment",
       });
     } else {
-      createNotification({
+      await createNotificationRecord({
         title: "Appointment Cancelled by Member",
         message: `${current.memberName} cancelled their appointment request at ${current.facilityName} (${current.preferredDate}).`,
         targetRole: "worker",
@@ -297,7 +293,7 @@ router.patch("/appointments/:id/status", requireAuth, (req, res) => {
     return res.json({
       success: true,
       message: `Appointment marked as ${status}.`,
-      appointment: appointments[idx],
+      appointment: updatedAppt,
     });
   } catch {
     return res.status(500).json({
@@ -307,14 +303,12 @@ router.patch("/appointments/:id/status", requireAuth, (req, res) => {
   }
 });
 
-router.delete("/appointments/:id", requireAuth, (req, res) => {
+router.delete("/appointments/:id", requireAuth, async (req, res) => {
   try {
-    const appointments = readCollection(DATA_FILES.appointments);
-    const idx = appointments.findIndex((a) => String(a.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.appointments, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Appointment request not found." });
     }
-    const current = appointments[idx];
     if (req.user.role !== "worker" && current.memberId !== req.user.uid) {
       return res.status(403).json({ success: false, message: "Not authorized." });
     }
@@ -325,17 +319,19 @@ router.delete("/appointments/:id", requireAuth, (req, res) => {
       });
     }
 
-    appointments[idx] = {
-      ...current,
+    const patch = {
       status: "Cancelled",
       updatedAt: new Date().toISOString(),
     };
-    writeCollection(DATA_FILES.appointments, appointments);
+    const updatedAppt = (await updateDocumentById(COLLECTIONS.appointments, current.id, patch)) || {
+      ...current,
+      ...patch,
+    };
 
     return res.json({
       success: true,
       message: "Appointment request cancelled.",
-      appointment: appointments[idx],
+      appointment: updatedAppt,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to cancel appointment." });
@@ -346,12 +342,13 @@ router.delete("/appointments/:id", requireAuth, (req, res) => {
 // HEALTH CAMP REGISTRATIONS
 // ==========================================
 
-router.get("/camp-registrations", requireAuth, (req, res) => {
+router.get("/camp-registrations", requireAuth, async (req, res) => {
   try {
-    let items = readCollection(DATA_FILES.campRegistrations);
-    if (req.user.role !== "worker") {
-      items = items.filter((r) => r.memberId === req.user.uid);
-    }
+    let items = await listDocuments(
+      COLLECTIONS.campRegistrations,
+      req.user.role !== "worker" ? { memberId: req.user.uid } : {},
+      { sort: { createdAt: -1 } }
+    );
 
     const campIdFilter = (req.query.campId || "").toString().trim();
     const statusFilter = (req.query.status || "").toString().trim();
@@ -377,7 +374,7 @@ router.get("/camp-registrations", requireAuth, (req, res) => {
   }
 });
 
-router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res) => {
+router.post("/camp-registrations", requireAuth, requireRole("member"), async (req, res) => {
   try {
     const { campId } = req.body || {};
     if (!campId) {
@@ -387,8 +384,7 @@ router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res
       });
     }
 
-    const camps = readCollection(DATA_FILES.camps);
-    const camp = camps.find((c) => String(c.id) === String(campId));
+    const camp = await findDocumentById(COLLECTIONS.camps, String(campId));
     if (!camp) {
       return res.status(404).json({
         success: false,
@@ -403,11 +399,12 @@ router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res
       });
     }
 
-    const registrations = readCollection(DATA_FILES.campRegistrations);
+    const registrations = await listDocuments(COLLECTIONS.campRegistrations, {
+      campId: String(camp.id),
+    });
     const existingActive = registrations.find(
       (r) =>
         r.memberId === req.user.uid &&
-        String(r.campId) === String(camp.id) &&
         r.status === "Registered"
     );
 
@@ -421,9 +418,7 @@ router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res
     // Enforce capacity ONLY when reliable capacity data exists on the camp
     if (typeof camp.capacity === "number" && Number.isFinite(camp.capacity) && camp.capacity > 0) {
       const activeCount = registrations.filter(
-        (r) =>
-          String(r.campId) === String(camp.id) &&
-          (r.status === "Registered" || r.status === "Completed")
+        (r) => r.status === "Registered" || r.status === "Completed"
       ).length;
       if (activeCount >= camp.capacity) {
         return res.status(409).json({
@@ -433,7 +428,7 @@ router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res
       }
     }
 
-    const member = getAuthenticatedMemberProfile(req.user.uid);
+    const member = await getAuthenticatedMemberProfile(req.user.uid);
     const nowIso = new Date().toISOString();
 
     const newReg = {
@@ -451,10 +446,9 @@ router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res
       updatedAt: nowIso,
     };
 
-    registrations.unshift(newReg);
-    writeCollection(DATA_FILES.campRegistrations, registrations);
+    await insertDocument(COLLECTIONS.campRegistrations, newReg);
 
-    createNotification({
+    await createNotificationRecord({
       title: "Health Camp Registration Confirmed",
       message: `You are registered for ${camp.title} at ${camp.location} on ${camp.date}.`,
       targetRole: "member",
@@ -462,7 +456,7 @@ router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res
       type: "camp",
     });
 
-    createNotification({
+    await createNotificationRecord({
       title: "New Camp Registration",
       message: `${member.name} registered for ${camp.title} (${camp.date}).`,
       targetRole: "worker",
@@ -482,7 +476,7 @@ router.post("/camp-registrations", requireAuth, requireRole("member"), (req, res
   }
 });
 
-router.patch("/camp-registrations/:id/status", requireAuth, (req, res) => {
+router.patch("/camp-registrations/:id/status", requireAuth, async (req, res) => {
   try {
     const { status } = req.body || {};
     if (!REGISTRATION_STATUSES.has(status)) {
@@ -492,16 +486,13 @@ router.patch("/camp-registrations/:id/status", requireAuth, (req, res) => {
       });
     }
 
-    const registrations = readCollection(DATA_FILES.campRegistrations);
-    const idx = registrations.findIndex((r) => String(r.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.campRegistrations, req.params.id);
+    if (!current) {
       return res.status(404).json({
         success: false,
         message: "Camp registration not found.",
       });
     }
-
-    const current = registrations[idx];
 
     if (req.user.role === "member") {
       if (current.memberId !== req.user.uid) {
@@ -527,14 +518,17 @@ router.patch("/camp-registrations/:id/status", requireAuth, (req, res) => {
       return res.status(403).json({ success: false, message: "Forbidden." });
     }
 
-    registrations[idx] = {
-      ...current,
+    const patch = {
       status,
       updatedAt: new Date().toISOString(),
     };
-    writeCollection(DATA_FILES.campRegistrations, registrations);
+    const updatedReg =
+      (await updateDocumentById(COLLECTIONS.campRegistrations, current.id, patch)) || {
+        ...current,
+        ...patch,
+      };
 
-    createNotification({
+    await createNotificationRecord({
       title: `Camp Registration ${status}`,
       message: `Registration for ${current.campTitle} (${current.campDate}) is now ${status}.`,
       targetRole: req.user.role === "worker" ? "member" : "worker",
@@ -545,7 +539,7 @@ router.patch("/camp-registrations/:id/status", requireAuth, (req, res) => {
     return res.json({
       success: true,
       message: `Camp registration marked as ${status}.`,
-      registration: registrations[idx],
+      registration: updatedReg,
     });
   } catch {
     return res.status(500).json({
@@ -555,14 +549,12 @@ router.patch("/camp-registrations/:id/status", requireAuth, (req, res) => {
   }
 });
 
-router.delete("/camp-registrations/:id", requireAuth, (req, res) => {
+router.delete("/camp-registrations/:id", requireAuth, async (req, res) => {
   try {
-    const registrations = readCollection(DATA_FILES.campRegistrations);
-    const idx = registrations.findIndex((r) => String(r.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.campRegistrations, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Camp registration not found." });
     }
-    const current = registrations[idx];
     if (req.user.role !== "worker" && current.memberId !== req.user.uid) {
       return res.status(403).json({ success: false, message: "Not authorized." });
     }
@@ -573,17 +565,20 @@ router.delete("/camp-registrations/:id", requireAuth, (req, res) => {
       });
     }
 
-    registrations[idx] = {
-      ...current,
+    const patch = {
       status: "Cancelled",
       updatedAt: new Date().toISOString(),
     };
-    writeCollection(DATA_FILES.campRegistrations, registrations);
+    const updatedReg =
+      (await updateDocumentById(COLLECTIONS.campRegistrations, current.id, patch)) || {
+        ...current,
+        ...patch,
+      };
 
     return res.json({
       success: true,
       message: "Camp registration cancelled.",
-      registration: registrations[idx],
+      registration: updatedReg,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to cancel registration." });

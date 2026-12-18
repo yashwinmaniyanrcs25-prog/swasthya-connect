@@ -5,30 +5,37 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SERVER_DIR = path.resolve(__dirname, "..");
+export const STORAGE_ROOT = process.env.DATA_DIR?.trim()
+  ? path.resolve(process.env.DATA_DIR.trim())
+  : SERVER_DIR;
 
 export const DATA_FILES = {
-  users: path.join(SERVER_DIR, "users.json"),
-  facilities: path.join(SERVER_DIR, "facilities.json"),
-  camps: path.join(SERVER_DIR, "camps.json"),
-  reports: path.join(SERVER_DIR, "reports.json"),
-  healthRecords: path.join(SERVER_DIR, "health_records.json"),
-  notifications: path.join(SERVER_DIR, "notifications.json"),
-  appointments: path.join(SERVER_DIR, "appointments.json"),
-  campRegistrations: path.join(SERVER_DIR, "camp_registrations.json"),
-  reminders: path.join(SERVER_DIR, "reminders.json"),
-  feedbackComplaints: path.join(SERVER_DIR, "feedback_complaints.json"),
-  familyProfiles: path.join(SERVER_DIR, "family_profiles.json"),
-  familyInvitations: path.join(SERVER_DIR, "family_sharing_invitations.json"),
-  familyPermissions: path.join(SERVER_DIR, "family_access_permissions.json"),
-  emergencyContacts: path.join(SERVER_DIR, "data", "emergency_contacts.json"),
-  awarenessCampaigns: path.join(SERVER_DIR, "data", "health_awareness_campaigns.json"),
-  campaignRegistrations: path.join(SERVER_DIR, "data", "health_campaign_registrations.json"),
-  adminAuditLogs: path.join(SERVER_DIR, "data", "admin_audit_logs.json"),
-  medicalDocuments: path.join(SERVER_DIR, "data", "medical_documents.json"),
+  users: path.join(STORAGE_ROOT, "users.json"),
+  facilities: path.join(STORAGE_ROOT, "facilities.json"),
+  camps: path.join(STORAGE_ROOT, "camps.json"),
+  reports: path.join(STORAGE_ROOT, "reports.json"),
+  healthRecords: path.join(STORAGE_ROOT, "health_records.json"),
+  notifications: path.join(STORAGE_ROOT, "notifications.json"),
+  appointments: path.join(STORAGE_ROOT, "appointments.json"),
+  campRegistrations: path.join(STORAGE_ROOT, "camp_registrations.json"),
+  reminders: path.join(STORAGE_ROOT, "reminders.json"),
+  feedbackComplaints: path.join(STORAGE_ROOT, "feedback_complaints.json"),
+  familyProfiles: path.join(STORAGE_ROOT, "family_profiles.json"),
+  familyInvitations: path.join(STORAGE_ROOT, "family_sharing_invitations.json"),
+  familyPermissions: path.join(STORAGE_ROOT, "family_access_permissions.json"),
+  emergencyContacts: path.join(STORAGE_ROOT, "data", "emergency_contacts.json"),
+  awarenessCampaigns: path.join(STORAGE_ROOT, "data", "health_awareness_campaigns.json"),
+  campaignRegistrations: path.join(STORAGE_ROOT, "data", "health_campaign_registrations.json"),
+  adminAuditLogs: path.join(STORAGE_ROOT, "data", "admin_audit_logs.json"),
+  medicalDocuments: path.join(STORAGE_ROOT, "data", "medical_documents.json"),
 };
 
 export function ensureDataFiles() {
   for (const filePath of Object.values(DATA_FILES)) {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
     if (!fs.existsSync(filePath)) {
       fs.writeFileSync(filePath, JSON.stringify([], null, 2));
     }

@@ -1,14 +1,9 @@
 import bcrypt from "bcryptjs";
-import { DATA_FILES, readCollection, withCollectionLock, writeCollection } from "./dataStore.js";
+import { findUserByEmail, insertUser, normalizeEmail } from "./userRepository.js";
 
-export async function bootstrapAdminAccount({
-  name,
-  email,
-  password,
-  usersFile = DATA_FILES.users,
-} = {}) {
+export async function bootstrapAdminAccount({ name, email, password } = {}) {
   const trimmedName = typeof name === "string" ? name.trim() : "";
-  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const normalizedEmail = normalizeEmail(email);
 
   if (!trimmedName || trimmedName.length > 80) {
     throw new Error("Admin name is required (up to 80 characters).");
@@ -20,37 +15,40 @@ export async function bootstrapAdminAccount({
     throw new Error("Administrator password must be at least 10 characters long.");
   }
 
-  return withCollectionLock(usersFile, async () => {
-    const users = readCollection(usersFile);
-    const existing = users.find((u) => (u.email || "").toLowerCase() === normalizedEmail);
-    if (existing) {
-      throw new Error(
-        `An account with this email already exists (role: ${existing.role}). Refusing to overwrite or escalate.`
-      );
+  const existing = await findUserByEmail(normalizedEmail);
+  if (existing) {
+    throw new Error(
+      `An account with this email already exists (role: ${existing.role}). Refusing to overwrite or escalate.`
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const adminUser = {
+    id: `admin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmedName,
+    email: normalizedEmail,
+    password: passwordHash,
+    role: "admin",
+    authProvider: "local",
+    accountStatus: "active",
+    createdAt: new Date().toISOString(),
+  };
+
+  try {
+    await insertUser(adminUser);
+  } catch (error) {
+    if (error?.code === 11000) {
+      throw new Error("An account with this email already exists. Refusing to overwrite.");
     }
+    throw error;
+  }
 
-    const passwordHash = await bcrypt.hash(password, 10);
-    const adminUser = {
-      id: `admin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: trimmedName,
-      email: normalizedEmail,
-      password: passwordHash,
-      role: "admin",
-      authProvider: "local",
-      accountStatus: "active",
-      createdAt: new Date().toISOString(),
-    };
-
-    users.push(adminUser);
-    writeCollection(usersFile, users);
-
-    return {
-      id: adminUser.id,
-      name: adminUser.name,
-      email: adminUser.email,
-      role: adminUser.role,
-      accountStatus: adminUser.accountStatus,
-      createdAt: adminUser.createdAt,
-    };
-  });
+  return {
+    id: adminUser.id,
+    name: adminUser.name,
+    email: adminUser.email,
+    role: adminUser.role,
+    accountStatus: adminUser.accountStatus,
+    createdAt: adminUser.createdAt,
+  };
 }

@@ -1,12 +1,17 @@
 import crypto from "crypto";
 import express from "express";
 import { requireAuth } from "../middleware/authMiddleware.js";
+import { findUserByEmail, findUserById } from "../services/userRepository.js";
 import {
-  createNotification,
-  DATA_FILES,
-  readCollection,
-  writeCollection,
-} from "../services/dataStore.js";
+  COLLECTIONS,
+  createNotificationRecord,
+  deleteDocumentById,
+  findDocumentById,
+  getCollection,
+  insertDocument,
+  listDocuments,
+  updateDocumentById,
+} from "../services/mongoRepository.js";
 
 const router = express.Router();
 
@@ -31,9 +36,8 @@ const WORKER_TRANSITIONS = {
   Resolved: new Set(["Closed"]),
 };
 
-function getSafeUserInfo(uid) {
-  const users = readCollection(DATA_FILES.users);
-  const user = users.find((u) => u.id === uid);
+async function getSafeUserInfo(uid) {
+  const user = await findUserById(uid);
   return {
     id: uid,
     name: user?.name || "Community Member",
@@ -41,9 +45,13 @@ function getSafeUserInfo(uid) {
   };
 }
 
-router.get("/feedback-complaints", requireAuth, (req, res) => {
+router.get("/feedback-complaints", requireAuth, async (req, res) => {
   try {
-    let items = readCollection(DATA_FILES.feedbackComplaints);
+    let items = await listDocuments(
+      COLLECTIONS.feedbackComplaints,
+      req.user.role !== "worker" ? { memberId: req.user.uid } : {},
+      { sort: { createdAt: -1 } }
+    );
     if (req.user.role !== "worker") {
       items = items.filter((item) => item.memberId === req.user.uid);
     }
@@ -80,10 +88,9 @@ router.get("/feedback-complaints", requireAuth, (req, res) => {
   }
 });
 
-router.get("/feedback-complaints/:id", requireAuth, (req, res) => {
+router.get("/feedback-complaints/:id", requireAuth, async (req, res) => {
   try {
-    const items = readCollection(DATA_FILES.feedbackComplaints);
-    const item = items.find((i) => String(i.id) === String(req.params.id));
+    const item = await findDocumentById(COLLECTIONS.feedbackComplaints, req.params.id);
     if (!item) {
       return res.status(404).json({ success: false, message: "Submission not found." });
     }
@@ -99,7 +106,7 @@ router.get("/feedback-complaints/:id", requireAuth, (req, res) => {
   }
 });
 
-router.post("/feedback-complaints", requireAuth, (req, res) => {
+router.post("/feedback-complaints", requireAuth, async (req, res) => {
   try {
     if (req.user.role !== "member") {
       return res.status(403).json({
@@ -139,8 +146,7 @@ router.post("/feedback-complaints", requireAuth, (req, res) => {
       });
     }
 
-    const facilities = readCollection(DATA_FILES.facilities);
-    const facility = facilities.find((f) => String(f.id) === String(facilityId));
+    const facility = await findDocumentById(COLLECTIONS.facilities, String(facilityId));
     if (!facility) {
       return res.status(404).json({
         success: false,
@@ -148,7 +154,7 @@ router.post("/feedback-complaints", requireAuth, (req, res) => {
       });
     }
 
-    const member = getSafeUserInfo(req.user.uid);
+    const member = await getSafeUserInfo(req.user.uid);
     const nowIso = new Date().toISOString();
 
     const newItem = {
@@ -179,11 +185,9 @@ router.post("/feedback-complaints", requireAuth, (req, res) => {
       resolvedAt: null,
     };
 
-    const items = readCollection(DATA_FILES.feedbackComplaints);
-    items.unshift(newItem);
-    writeCollection(DATA_FILES.feedbackComplaints, items);
+    await insertDocument(COLLECTIONS.feedbackComplaints, newItem);
 
-    createNotification({
+    await createNotificationRecord({
       title: normalizedType === "complaint" ? "New Facility Complaint" : "New Facility Feedback",
       message: `${facility.name}: ${normalizedCategory.replace("_", " ")} (${trimmedTitle}).`,
       targetRole: "worker",
@@ -206,15 +210,12 @@ router.post("/feedback-complaints", requireAuth, (req, res) => {
   }
 });
 
-router.patch("/feedback-complaints/:id", requireAuth, (req, res) => {
+router.patch("/feedback-complaints/:id", requireAuth, async (req, res) => {
   try {
-    const items = readCollection(DATA_FILES.feedbackComplaints);
-    const idx = items.findIndex((i) => String(i.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.feedbackComplaints, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Submission not found." });
     }
-
-    const current = items[idx];
     const { status, resolutionNote, rejectionReason } = req.body || {};
     const nowIso = new Date().toISOString();
 
@@ -232,8 +233,7 @@ router.patch("/feedback-complaints/:id", requireAuth, (req, res) => {
         });
       }
 
-      items[idx] = {
-        ...current,
+      const patch = {
         status: "Closed",
         updatedAt: nowIso,
         statusHistory: [
@@ -246,11 +246,14 @@ router.patch("/feedback-complaints/:id", requireAuth, (req, res) => {
           },
         ],
       };
-      writeCollection(DATA_FILES.feedbackComplaints, items);
+      const updated = (await updateDocumentById(COLLECTIONS.feedbackComplaints, current.id, patch)) || {
+        ...current,
+        ...patch,
+      };
       return res.json({
         success: true,
         message: "Submission closed.",
-        item: items[idx],
+        item: updated,
       });
     }
 
@@ -284,8 +287,7 @@ router.patch("/feedback-complaints/:id", requireAuth, (req, res) => {
       });
     }
 
-    items[idx] = {
-      ...current,
+    const patch = {
       status,
       assignedWorkerId: req.user.uid,
       resolutionNote: status === "Resolved" ? trimmedResolution : current.resolutionNote,
@@ -303,9 +305,12 @@ router.patch("/feedback-complaints/:id", requireAuth, (req, res) => {
       ],
     };
 
-    writeCollection(DATA_FILES.feedbackComplaints, items);
+    const updatedItem = (await updateDocumentById(COLLECTIONS.feedbackComplaints, current.id, patch)) || {
+      ...current,
+      ...patch,
+    };
 
-    createNotification({
+    await createNotificationRecord({
       title: `Complaint/Feedback ${status}`,
       message: `Your submission for ${current.facilityName} is now ${status}.`,
       targetRole: "member",
@@ -316,7 +321,7 @@ router.patch("/feedback-complaints/:id", requireAuth, (req, res) => {
     return res.json({
       success: true,
       message: `Submission marked as ${status}.`,
-      item: items[idx],
+      item: updatedItem,
     });
   } catch {
     return res.status(500).json({
@@ -326,15 +331,12 @@ router.patch("/feedback-complaints/:id", requireAuth, (req, res) => {
   }
 });
 
-router.post("/feedback-complaints/:id/responses", requireAuth, (req, res) => {
+router.post("/feedback-complaints/:id/responses", requireAuth, async (req, res) => {
   try {
-    const items = readCollection(DATA_FILES.feedbackComplaints);
-    const idx = items.findIndex((i) => String(i.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.feedbackComplaints, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Submission not found." });
     }
-
-    const current = items[idx];
     if (req.user.role !== "worker" && current.memberId !== req.user.uid) {
       return res.status(403).json({ success: false, message: "Not authorized." });
     }
@@ -378,17 +380,19 @@ router.post("/feedback-complaints/:id/responses", requireAuth, (req, res) => {
       });
     }
 
-    items[idx] = {
-      ...current,
+    const patch = {
       status: nextStatus,
       responses: [...(current.responses || []), newResponse],
       statusHistory: nextHistory,
       updatedAt: nowIso,
     };
-    writeCollection(DATA_FILES.feedbackComplaints, items);
+    const updatedItem = (await updateDocumentById(COLLECTIONS.feedbackComplaints, current.id, patch)) || {
+      ...current,
+      ...patch,
+    };
 
     if (req.user.role === "worker") {
-      createNotification({
+      await createNotificationRecord({
         title: "New Response on Your Submission",
         message: `A health worker responded regarding ${current.facilityName}.`,
         targetRole: "member",
@@ -396,7 +400,7 @@ router.post("/feedback-complaints/:id/responses", requireAuth, (req, res) => {
         type: "feedback",
       });
     } else {
-      createNotification({
+      await createNotificationRecord({
         title: "Member Follow-Up Added",
         message: `Member added a follow-up for ${current.facilityName}.`,
         targetRole: "worker",
@@ -407,7 +411,7 @@ router.post("/feedback-complaints/:id/responses", requireAuth, (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Response posted.",
-      item: items[idx],
+      item: updatedItem,
     });
   } catch {
     return res.status(500).json({
@@ -417,14 +421,12 @@ router.post("/feedback-complaints/:id/responses", requireAuth, (req, res) => {
   }
 });
 
-router.post("/feedback-complaints/:id/withdraw", requireAuth, (req, res) => {
+router.post("/feedback-complaints/:id/withdraw", requireAuth, async (req, res) => {
   try {
-    const items = readCollection(DATA_FILES.feedbackComplaints);
-    const idx = items.findIndex((i) => String(i.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.feedbackComplaints, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Submission not found." });
     }
-    const current = items[idx];
     if (current.memberId !== req.user.uid) {
       return res.status(403).json({ success: false, message: "Not authorized." });
     }
@@ -436,8 +438,7 @@ router.post("/feedback-complaints/:id/withdraw", requireAuth, (req, res) => {
     }
 
     const nowIso = new Date().toISOString();
-    items[idx] = {
-      ...current,
+    const patch = {
       status: "Withdrawn",
       updatedAt: nowIso,
       statusHistory: [
@@ -450,12 +451,15 @@ router.post("/feedback-complaints/:id/withdraw", requireAuth, (req, res) => {
         },
       ],
     };
-    writeCollection(DATA_FILES.feedbackComplaints, items);
+    const updatedItem = (await updateDocumentById(COLLECTIONS.feedbackComplaints, current.id, patch)) || {
+      ...current,
+      ...patch,
+    };
 
     return res.json({
       success: true,
       message: "Submission withdrawn.",
-      item: items[idx],
+      item: updatedItem,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to withdraw submission." });
@@ -531,13 +535,13 @@ function validateOptionalDob(dob) {
   return { valid: true, value: trimmed, message: "" };
 }
 
-router.get("/family-profiles", requireAuth, (req, res) => {
+router.get("/family-profiles", requireAuth, async (req, res) => {
   try {
-    const profiles = readCollection(DATA_FILES.familyProfiles).filter(
-      (p) => p.ownerMemberId === req.user.uid
-    );
-    const permissions = readCollection(DATA_FILES.familyPermissions);
-    const invitations = readCollection(DATA_FILES.familyInvitations);
+    const [profiles, permissions, invitations] = await Promise.all([
+      listDocuments(COLLECTIONS.familyProfiles, { ownerMemberId: req.user.uid }, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.familyPermissions, { ownerMemberId: req.user.uid }),
+      listDocuments(COLLECTIONS.familyInvitations, { ownerMemberId: req.user.uid }),
+    ]);
 
     const enriched = profiles.map((prof) => {
       const activePerm = permissions.find(
@@ -571,7 +575,7 @@ router.get("/family-profiles", requireAuth, (req, res) => {
   }
 });
 
-router.post("/family-profiles", requireAuth, (req, res) => {
+router.post("/family-profiles", requireAuth, async (req, res) => {
   try {
     if (req.user.role !== "member") {
       return res.status(403).json({
@@ -621,7 +625,6 @@ router.post("/family-profiles", requireAuth, (req, res) => {
       });
     }
 
-    const profiles = readCollection(DATA_FILES.familyProfiles);
     const nowIso = new Date().toISOString();
     const newProfile = {
       id: `fam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -637,8 +640,7 @@ router.post("/family-profiles", requireAuth, (req, res) => {
       updatedAt: nowIso,
     };
 
-    profiles.unshift(newProfile);
-    writeCollection(DATA_FILES.familyProfiles, profiles);
+    await insertDocument(COLLECTIONS.familyProfiles, newProfile);
 
     return res.status(201).json({
       success: true,
@@ -653,14 +655,12 @@ router.post("/family-profiles", requireAuth, (req, res) => {
   }
 });
 
-router.patch("/family-profiles/:id", requireAuth, (req, res) => {
+router.patch("/family-profiles/:id", requireAuth, async (req, res) => {
   try {
-    const profiles = readCollection(DATA_FILES.familyProfiles);
-    const idx = profiles.findIndex((p) => String(p.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.familyProfiles, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Family profile not found." });
     }
-    const current = profiles[idx];
     if (current.ownerMemberId !== req.user.uid) {
       return res.status(403).json({
         success: false,
@@ -696,23 +696,21 @@ router.patch("/family-profiles/:id", requireAuth, (req, res) => {
     }
 
     next.updatedAt = new Date().toISOString();
-    profiles[idx] = next;
-    writeCollection(DATA_FILES.familyProfiles, profiles);
+    const updatedProfile = (await updateDocumentById(COLLECTIONS.familyProfiles, current.id, next)) || next;
 
     return res.json({
       success: true,
       message: "Family profile updated.",
-      profile: next,
+      profile: updatedProfile,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to update family profile." });
   }
 });
 
-router.delete("/family-profiles/:id", requireAuth, (req, res) => {
+router.delete("/family-profiles/:id", requireAuth, async (req, res) => {
   try {
-    const profiles = readCollection(DATA_FILES.familyProfiles);
-    const target = profiles.find((p) => String(p.id) === String(req.params.id));
+    const target = await findDocumentById(COLLECTIONS.familyProfiles, req.params.id);
     if (!target) {
       return res.status(404).json({ success: false, message: "Family profile not found." });
     }
@@ -723,23 +721,22 @@ router.delete("/family-profiles/:id", requireAuth, (req, res) => {
       });
     }
 
-    const nextProfiles = profiles.filter((p) => String(p.id) !== String(req.params.id));
-    writeCollection(DATA_FILES.familyProfiles, nextProfiles);
+    await deleteDocumentById(COLLECTIONS.familyProfiles, target.id);
 
     // Revoke any active sharing permissions for the deleted profile
     const nowIso = new Date().toISOString();
-    const permissions = readCollection(DATA_FILES.familyPermissions).map((perm) =>
-      String(perm.profileId) === String(req.params.id) && perm.status === "active"
-        ? {
-            ...perm,
-            status: "revoked",
-            revokedAt: nowIso,
-            revokedBy: req.user.uid,
-            updatedAt: nowIso,
-          }
-        : perm
+    const permCol = await getCollection(COLLECTIONS.familyPermissions);
+    await permCol.updateMany(
+      { profileId: String(req.params.id), status: "active" },
+      {
+        $set: {
+          status: "revoked",
+          revokedAt: nowIso,
+          revokedBy: req.user.uid,
+          updatedAt: nowIso,
+        },
+      }
     );
-    writeCollection(DATA_FILES.familyPermissions, permissions);
 
     return res.json({
       success: true,
@@ -754,10 +751,9 @@ router.delete("/family-profiles/:id", requireAuth, (req, res) => {
 // ADULT FAMILY INVITATIONS & CONSENT
 // ==========================================
 
-router.post("/family-profiles/:id/invitations", requireAuth, (req, res) => {
+router.post("/family-profiles/:id/invitations", requireAuth, async (req, res) => {
   try {
-    const profiles = readCollection(DATA_FILES.familyProfiles);
-    const profile = profiles.find((p) => String(p.id) === String(req.params.id));
+    const profile = await findDocumentById(COLLECTIONS.familyProfiles, req.params.id);
     if (!profile) {
       return res.status(404).json({ success: false, message: "Family profile not found." });
     }
@@ -795,8 +791,7 @@ router.post("/family-profiles/:id/invitations", requireAuth, (req, res) => {
       });
     }
 
-    const users = readCollection(DATA_FILES.users);
-    const targetUser = users.find((u) => (u.email || "").toLowerCase() === invitedEmail);
+    const targetUser = await findUserByEmail(invitedEmail);
     if (!targetUser) {
       return res.status(404).json({
         success: false,
@@ -810,14 +805,14 @@ router.post("/family-profiles/:id/invitations", requireAuth, (req, res) => {
       });
     }
 
-    const invitations = readCollection(DATA_FILES.familyInvitations);
+    const invitations = await listDocuments(COLLECTIONS.familyInvitations, {
+      profileId: String(profile.id),
+      invitedUserId: targetUser.id,
+      status: "pending",
+    });
     const nowMs = Date.now();
     const existingPending = invitations.find(
-      (inv) =>
-        String(inv.profileId) === String(profile.id) &&
-        inv.invitedUserId === targetUser.id &&
-        inv.status === "pending" &&
-        new Date(inv.expiresAt).getTime() > nowMs
+      (inv) => new Date(inv.expiresAt).getTime() > nowMs
     );
     if (existingPending) {
       return res.status(409).json({
@@ -826,7 +821,7 @@ router.post("/family-profiles/:id/invitations", requireAuth, (req, res) => {
       });
     }
 
-    const ownerInfo = getSafeUserInfo(req.user.uid);
+    const ownerInfo = await getSafeUserInfo(req.user.uid);
     const rawToken = crypto.randomBytes(24).toString("hex");
     const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
     const nowIso = new Date(nowMs).toISOString();
@@ -848,10 +843,9 @@ router.post("/family-profiles/:id/invitations", requireAuth, (req, res) => {
       respondedAt: null,
     };
 
-    invitations.unshift(invitation);
-    writeCollection(DATA_FILES.familyInvitations, invitations);
+    await insertDocument(COLLECTIONS.familyInvitations, invitation);
 
-    createNotification({
+    await createNotificationRecord({
       title: "Family Health Sharing Invitation",
       message: `${ownerInfo.name} invited you to link a family profile (${profile.relationship}). Review and choose permissions before accepting.`,
       targetRole: "member",
@@ -874,9 +868,13 @@ router.post("/family-profiles/:id/invitations", requireAuth, (req, res) => {
   }
 });
 
-router.get("/family-invitations", requireAuth, (req, res) => {
+router.get("/family-invitations", requireAuth, async (req, res) => {
   try {
-    const all = readCollection(DATA_FILES.familyInvitations);
+    const all = await listDocuments(
+      COLLECTIONS.familyInvitations,
+      { $or: [{ invitedUserId: req.user.uid }, { ownerMemberId: req.user.uid }] },
+      { sort: { createdAt: -1 } }
+    );
     const nowMs = Date.now();
 
     const incoming = [];
@@ -911,15 +909,13 @@ router.get("/family-invitations", requireAuth, (req, res) => {
   }
 });
 
-router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
+router.patch("/family-invitations/:id/respond", requireAuth, async (req, res) => {
   try {
-    const invitations = readCollection(DATA_FILES.familyInvitations);
-    const idx = invitations.findIndex((inv) => String(inv.id) === String(req.params.id));
-    if (idx === -1) {
+    const inv = await findDocumentById(COLLECTIONS.familyInvitations, req.params.id);
+    if (!inv) {
       return res.status(404).json({ success: false, message: "Invitation not found." });
     }
 
-    const inv = invitations[idx];
     if (inv.invitedUserId !== req.user.uid) {
       return res.status(403).json({
         success: false,
@@ -936,8 +932,10 @@ router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     if (new Date(inv.expiresAt).getTime() <= nowMs) {
-      invitations[idx] = { ...inv, status: "expired", respondedAt: nowIso };
-      writeCollection(DATA_FILES.familyInvitations, invitations);
+      await updateDocumentById(COLLECTIONS.familyInvitations, inv.id, {
+        status: "expired",
+        respondedAt: nowIso,
+      });
       return res.status(410).json({
         success: false,
         message: "This invitation has expired.",
@@ -953,10 +951,13 @@ router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
     }
 
     if (action === "reject") {
-      invitations[idx] = { ...inv, status: "rejected", respondedAt: nowIso };
-      writeCollection(DATA_FILES.familyInvitations, invitations);
+      const updatedInv =
+        (await updateDocumentById(COLLECTIONS.familyInvitations, inv.id, {
+          status: "rejected",
+          respondedAt: nowIso,
+        })) || { ...inv, status: "rejected", respondedAt: nowIso };
 
-      createNotification({
+      await createNotificationRecord({
         title: "Family Sharing Invitation Declined",
         message: `Your family sharing invitation for "${inv.profileName}" was declined.`,
         targetRole: "member",
@@ -964,7 +965,7 @@ router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
         type: "family_sharing",
       });
 
-      const { tokenHash: _omit, ...safeInv } = invitations[idx];
+      const { tokenHash: _omit, ...safeInv } = updatedInv;
       return res.json({
         success: true,
         message: "Invitation rejected.",
@@ -983,27 +984,26 @@ router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
       });
     }
 
-    const profiles = readCollection(DATA_FILES.familyProfiles);
-    const profIdx = profiles.findIndex((p) => String(p.id) === String(inv.profileId));
-    if (profIdx === -1) {
+    const profile = await findDocumentById(COLLECTIONS.familyProfiles, String(inv.profileId));
+    if (!profile) {
       return res.status(404).json({
         success: false,
         message: "The associated family profile no longer exists.",
       });
     }
 
-    invitations[idx] = { ...inv, status: "accepted", respondedAt: nowIso };
-    writeCollection(DATA_FILES.familyInvitations, invitations);
+    const updatedInv =
+      (await updateDocumentById(COLLECTIONS.familyInvitations, inv.id, {
+        status: "accepted",
+        respondedAt: nowIso,
+      })) || { ...inv, status: "accepted", respondedAt: nowIso };
 
-    profiles[profIdx] = {
-      ...profiles[profIdx],
+    await updateDocumentById(COLLECTIONS.familyProfiles, profile.id, {
       profileType: "adult_linked",
       linkedUserId: req.user.uid,
       updatedAt: nowIso,
-    };
-    writeCollection(DATA_FILES.familyProfiles, profiles);
+    });
 
-    const permissions = readCollection(DATA_FILES.familyPermissions);
     const newPermission = {
       id: `fperm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       profileId: String(inv.profileId),
@@ -1024,10 +1024,9 @@ router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
       revokedAt: null,
       revokedBy: null,
     };
-    permissions.unshift(newPermission);
-    writeCollection(DATA_FILES.familyPermissions, permissions);
+    await insertDocument(COLLECTIONS.familyPermissions, newPermission);
 
-    createNotification({
+    await createNotificationRecord({
       title: "Family Sharing Consent Approved",
       message: `Your family profile "${inv.profileName}" now has approved sharing access.`,
       targetRole: "member",
@@ -1035,7 +1034,7 @@ router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
       type: "family_sharing",
     });
 
-    const { tokenHash: _omit, ...safeInv } = invitations[idx];
+    const { tokenHash: _omit, ...safeInv } = updatedInv;
     return res.json({
       success: true,
       message: "Invitation accepted and sharing permissions saved.",
@@ -1054,16 +1053,17 @@ router.patch("/family-invitations/:id/respond", requireAuth, (req, res) => {
 // SHARING PERMISSIONS & SHARED RECORDS
 // ==========================================
 
-router.get("/family-profiles/:id/sharing-permissions", requireAuth, (req, res) => {
+router.get("/family-profiles/:id/sharing-permissions", requireAuth, async (req, res) => {
   try {
-    const profiles = readCollection(DATA_FILES.familyProfiles);
-    const profile = profiles.find((p) => String(p.id) === String(req.params.id));
+    const profile = await findDocumentById(COLLECTIONS.familyProfiles, req.params.id);
     if (!profile) {
       return res.status(404).json({ success: false, message: "Family profile not found." });
     }
 
-    const permissions = readCollection(DATA_FILES.familyPermissions).filter(
-      (perm) => String(perm.profileId) === String(profile.id)
+    const permissions = await listDocuments(
+      COLLECTIONS.familyPermissions,
+      { profileId: String(profile.id) },
+      { sort: { createdAt: -1 } }
     );
     const isOwner = profile.ownerMemberId === req.user.uid;
     const isGrantor = permissions.some((perm) => perm.grantorUserId === req.user.uid);
@@ -1086,16 +1086,15 @@ router.get("/family-profiles/:id/sharing-permissions", requireAuth, (req, res) =
   }
 });
 
-router.patch("/family-profiles/:id/sharing-permissions", requireAuth, (req, res) => {
+router.patch("/family-profiles/:id/sharing-permissions", requireAuth, async (req, res) => {
   try {
-    const permissions = readCollection(DATA_FILES.familyPermissions);
-    const idx = permissions.findIndex(
-      (perm) =>
-        String(perm.profileId) === String(req.params.id) &&
-        perm.status === "active" &&
-        perm.grantorUserId === req.user.uid
-    );
-    if (idx === -1) {
+    const permissions = await listDocuments(COLLECTIONS.familyPermissions, {
+      profileId: String(req.params.id),
+      status: "active",
+      grantorUserId: req.user.uid,
+    });
+    const current = permissions[0];
+    if (!current) {
       return res.status(403).json({
         success: false,
         message: "Only the consenting adult account can modify active sharing permissions.",
@@ -1113,9 +1112,7 @@ router.patch("/family-profiles/:id/sharing-permissions", requireAuth, (req, res)
     }
 
     const nowIso = new Date().toISOString();
-    const current = permissions[idx];
-    permissions[idx] = {
-      ...current,
+    const patch = {
       allowedCategories: validCategories,
       updatedAt: nowIso,
       auditTrail: [
@@ -1128,12 +1125,15 @@ router.patch("/family-profiles/:id/sharing-permissions", requireAuth, (req, res)
         },
       ],
     };
-    writeCollection(DATA_FILES.familyPermissions, permissions);
+    const updatedPerm = (await updateDocumentById(COLLECTIONS.familyPermissions, current.id, patch)) || {
+      ...current,
+      ...patch,
+    };
 
     return res.json({
       success: true,
       message: "Sharing permissions updated.",
-      permission: permissions[idx],
+      permission: updatedPerm,
     });
   } catch {
     return res.status(500).json({
@@ -1146,19 +1146,13 @@ router.patch("/family-profiles/:id/sharing-permissions", requireAuth, (req, res)
 router.delete(
   "/family-profiles/:id/sharing-permissions/:permissionId",
   requireAuth,
-  (req, res) => {
+  async (req, res) => {
     try {
-      const permissions = readCollection(DATA_FILES.familyPermissions);
-      const idx = permissions.findIndex(
-        (perm) =>
-          String(perm.id) === String(req.params.permissionId) &&
-          String(perm.profileId) === String(req.params.id)
-      );
-      if (idx === -1) {
+      const current = await findDocumentById(COLLECTIONS.familyPermissions, req.params.permissionId);
+      if (!current || String(current.profileId) !== String(req.params.id)) {
         return res.status(404).json({ success: false, message: "Sharing permission not found." });
       }
 
-      const current = permissions[idx];
       if (current.grantorUserId !== req.user.uid && current.ownerMemberId !== req.user.uid) {
         return res.status(403).json({
           success: false,
@@ -1167,8 +1161,7 @@ router.delete(
       }
 
       const nowIso = new Date().toISOString();
-      permissions[idx] = {
-        ...current,
+      const permPatch = {
         status: "revoked",
         revokedAt: nowIso,
         revokedBy: req.user.uid,
@@ -1183,24 +1176,22 @@ router.delete(
           },
         ],
       };
-      writeCollection(DATA_FILES.familyPermissions, permissions);
+      const updatedPerm =
+        (await updateDocumentById(COLLECTIONS.familyPermissions, current.id, permPatch)) || {
+          ...current,
+          ...permPatch,
+        };
 
       // Immediately unlink the family profile
-      const profiles = readCollection(DATA_FILES.familyProfiles);
-      const profIdx = profiles.findIndex((p) => String(p.id) === String(req.params.id));
-      if (profIdx !== -1) {
-        profiles[profIdx] = {
-          ...profiles[profIdx],
-          profileType: "unlinked",
-          linkedUserId: null,
-          updatedAt: nowIso,
-        };
-        writeCollection(DATA_FILES.familyProfiles, profiles);
-      }
+      await updateDocumentById(COLLECTIONS.familyProfiles, String(req.params.id), {
+        profileType: "unlinked",
+        linkedUserId: null,
+        updatedAt: nowIso,
+      });
 
       const notifyUserId =
         req.user.uid === current.grantorUserId ? current.ownerMemberId : current.grantorUserId;
-      createNotification({
+      await createNotificationRecord({
         title: "Family Sharing Consent Revoked",
         message: "Sharing permissions for a linked family profile were revoked.",
         targetRole: "member",
@@ -1211,7 +1202,7 @@ router.delete(
       return res.json({
         success: true,
         message: "Sharing consent revoked immediately.",
-        permission: permissions[idx],
+        permission: updatedPerm,
       });
     } catch {
       return res.status(500).json({
@@ -1222,10 +1213,9 @@ router.delete(
   }
 );
 
-router.get("/family-profiles/:id/shared-health-records", requireAuth, (req, res) => {
+router.get("/family-profiles/:id/shared-health-records", requireAuth, async (req, res) => {
   try {
-    const profiles = readCollection(DATA_FILES.familyProfiles);
-    const profile = profiles.find((p) => String(p.id) === String(req.params.id));
+    const profile = await findDocumentById(COLLECTIONS.familyProfiles, req.params.id);
     if (!profile) {
       return res.status(404).json({ success: false, message: "Family profile not found." });
     }
@@ -1243,13 +1233,12 @@ router.get("/family-profiles/:id/shared-health-records", requireAuth, (req, res)
       });
     }
 
-    const permissions = readCollection(DATA_FILES.familyPermissions);
-    const activePerm = permissions.find(
-      (perm) =>
-        String(perm.profileId) === String(profile.id) &&
-        perm.grantorUserId === profile.linkedUserId &&
-        perm.status === "active"
-    );
+    const permissions = await listDocuments(COLLECTIONS.familyPermissions, {
+      profileId: String(profile.id),
+      grantorUserId: profile.linkedUserId,
+      status: "active",
+    });
+    const activePerm = permissions[0];
     if (!activePerm) {
       return res.status(403).json({
         success: false,
@@ -1261,25 +1250,32 @@ router.get("/family-profiles/:id/shared-health-records", requireAuth, (req, res)
     const sharedData = {};
 
     if (allowed.has("health_records")) {
-      sharedData.healthRecords = readCollection(DATA_FILES.healthRecords).filter(
-        (hr) => hr.userId === profile.linkedUserId
+      sharedData.healthRecords = await listDocuments(
+        COLLECTIONS.healthRecords,
+        { userId: profile.linkedUserId },
+        { sort: { createdAt: -1 } }
       );
     }
     if (allowed.has("reports")) {
-      sharedData.reports = readCollection(DATA_FILES.reports).filter(
-        (r) => r.userId === profile.linkedUserId
+      sharedData.reports = await listDocuments(
+        COLLECTIONS.reports,
+        { userId: profile.linkedUserId },
+        { sort: { createdAt: -1 } }
       );
     }
     if (allowed.has("appointments")) {
-      sharedData.appointments = readCollection(DATA_FILES.appointments)
-        .filter((a) => a.memberId === profile.linkedUserId)
-        .map((a) => ({
-          id: a.id,
-          facilityName: a.facilityName,
-          preferredDate: a.preferredDate,
-          preferredTime: a.preferredTime,
-          status: a.status,
-        }));
+      const appts = await listDocuments(
+        COLLECTIONS.appointments,
+        { memberId: profile.linkedUserId },
+        { sort: { createdAt: -1 } }
+      );
+      sharedData.appointments = appts.map((a) => ({
+        id: a.id,
+        facilityName: a.facilityName,
+        preferredDate: a.preferredDate,
+        preferredTime: a.preferredTime,
+        status: a.status,
+      }));
     }
 
     return res.json({

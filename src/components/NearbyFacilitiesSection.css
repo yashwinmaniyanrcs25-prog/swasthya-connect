@@ -21,7 +21,7 @@
 
 .nearby-header p {
   margin: 0;
-  color: #91a59d;
+  color: #a0a0a0;
   font-size: 14.5px;
   max-width: 680px;
 }
@@ -31,7 +31,7 @@
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #cbd5e1;
+  color: #d4d4d4;
   font-size: 13px;
   font-weight: 600;
 }
@@ -44,8 +44,8 @@
 .nearby-controls-card {
   padding: 20px;
   border-radius: 18px;
-  background: rgba(11, 27, 22, 0.88);
-  border: 1px solid rgba(53, 235, 150, 0.18);
+  background: rgba(17, 17, 17, 0.88);
+  border: 1px solid rgba(245, 245, 245, 0.18);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -65,8 +65,8 @@
   gap: 8px;
   padding: 12px 18px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #35eb96, #14b8a6);
-  color: #04130e;
+  background: linear-gradient(135deg, #f5f5f5, #bdbdbd);
+  color: #080808;
   font-weight: 700;
   font-size: 14px;
   flex-shrink: 0;
@@ -93,28 +93,28 @@
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(7, 17, 14, 0.9);
+  background: rgba(8, 8, 8, 0.9);
   color: #ffffff;
   font-size: 14px;
   outline: none;
 }
 
 .nearby-manual-form input:focus {
-  border-color: rgba(53, 235, 150, 0.55);
+  border-color: rgba(245, 245, 245, 0.55);
 }
 
 .nearby-search-btn {
   padding: 12px 20px;
   border-radius: 12px;
-  background: rgba(53, 235, 150, 0.16);
-  border: 1px solid rgba(53, 235, 150, 0.35);
-  color: #35eb96;
+  background: rgba(245, 245, 245, 0.16);
+  border: 1px solid rgba(245, 245, 245, 0.35);
+  color: #f5f5f5;
   font-weight: 700;
   font-size: 14px;
 }
 
 .nearby-search-btn:hover:not(:disabled) {
-  background: rgba(53, 235, 150, 0.24);
+  background: rgba(245, 245, 245, 0.24);
 }
 
 .nearby-filters-row {
@@ -135,7 +135,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #91a59d;
+  color: #a0a0a0;
   font-size: 13.5px;
 }
 
@@ -143,7 +143,7 @@
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(7, 17, 14, 0.95);
+  background: rgba(8, 8, 8, 0.95);
   color: #ffffff;
   font-size: 13.5px;
 }
@@ -151,9 +151,9 @@
 .nearby-source-banner {
   padding: 10px 14px;
   border-radius: 10px;
-  background: rgba(20, 184, 166, 0.12);
-  border: 1px solid rgba(20, 184, 166, 0.28);
-  color: #99f6e4;
+  background: rgba(189, 189, 189, 0.12);
+  border: 1px solid rgba(189, 189, 189, 0.28);
+  color: #e1e1e1;
   font-size: 13px;
 }
 
@@ -179,15 +179,15 @@
 }
 
 .nearby-alert-warn {
-  background: rgba(251, 191, 36, 0.12);
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  color: #fde68a;
+  background: rgba(193, 193, 193, 0.12);
+  border: 1px solid rgba(193, 193, 193, 0.35);
+  color: #e4e4e4;
 }
 
 .nearby-alert-err {
-  background: rgba(239, 68, 68, 0.12);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #fecaca;
+  background: rgba(104, 104, 104, 0.12);
+  border: 1px solid rgba(104, 104, 104, 0.35);
+  color: #d5d5d5;
 }
 
 .nearby-retry-btn {
@@ -208,8 +208,8 @@
 .nearby-card {
   padding: 20px;
   border-radius: 18px;
-  background: rgba(14, 34, 27, 0.92);
-  border: 1px solid rgba(53, 235, 150, 0.16);
+  background: rgba(25, 25, 25, 0.92);
+  border: 1px solid rgba(245, 245, 245, 0.16);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -226,9 +226,9 @@
 .nearby-distance-pill {
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(53, 235, 150, 0.12);
-  border: 1px solid rgba(53, 235, 150, 0.25);
-  color: #35eb96;
+  background: rgba(245, 245, 245, 0.12);
+  border: 1px solid rgba(245, 245, 245, 0.25);
+  color: #f5f5f5;
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -242,7 +242,7 @@
 .nearby-address {
   margin: 0;
   font-size: 13.5px;
-  color: #cbd5e1;
+  color: #d4d4d4;
   line-height: 1.5;
 }
 
@@ -251,7 +251,7 @@
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
-  color: #91a59d;
+  color: #a0a0a0;
 }
 
 .nearby-card-actions {
@@ -266,23 +266,23 @@
 .nearby-maps-link {
   padding: 9px 14px;
   border-radius: 10px;
-  background: rgba(53, 235, 150, 0.15);
-  border: 1px solid rgba(53, 235, 150, 0.32);
-  color: #35eb96;
+  background: rgba(245, 245, 245, 0.15);
+  border: 1px solid rgba(245, 245, 245, 0.32);
+  color: #f5f5f5;
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
 }
 
 .nearby-maps-link:hover {
-  background: rgba(53, 235, 150, 0.24);
+  background: rgba(245, 245, 245, 0.24);
 }
 
 .nearby-web-link {
   padding: 9px 12px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
-  color: #cbd5e1;
+  color: #d4d4d4;
   font-size: 13px;
   text-decoration: none;
 }
@@ -290,14 +290,14 @@
 .nearby-attribution {
   margin-top: 16px;
   font-size: 12px;
-  color: #7c938a;
+  color: #8d8d8d;
   text-align: right;
 }
 
 .nearby-skeleton-card {
   padding: 20px;
   border-radius: 18px;
-  background: rgba(14, 34, 27, 0.72);
+  background: rgba(25, 25, 25, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
@@ -347,44 +347,44 @@
   margin-bottom: 20px;
   border-radius: 18px;
   overflow: hidden;
-  border: 1px solid rgba(53, 235, 150, 0.22);
+  border: 1px solid rgba(245, 245, 245, 0.22);
 }
 
 .nearby-leaflet-map {
   width: 100%;
   height: 320px;
-  background: #0b1b16;
+  background: #111111;
 }
 
 .nearby-missing-note {
   margin: 0;
   font-size: 12px;
-  color: #7c938a;
+  color: #8d8d8d;
   font-style: italic;
 }
 
 .nearby-attribution a {
-  color: #5eead4;
+  color: #e5e5e5;
 }
 
 .nearby-snapshot-meta {
   margin-top: 6px !important;
   font-size: 12.5px !important;
-  color: #5eead4 !important;
+  color: #e5e5e5 !important;
 }
 
 .nearby-dev-coords {
   font-family: monospace;
   font-size: 12px;
-  color: #a5f3fc;
+  color: #e3e3e3;
 }
 
 .nearby-tile-warning {
   padding: 8px 14px;
-  background: rgba(251, 191, 36, 0.14);
-  color: #fde68a;
+  background: rgba(193, 193, 193, 0.14);
+  color: #e4e4e4;
   font-size: 12.5px;
-  border-bottom: 1px solid rgba(251, 191, 36, 0.25);
+  border-bottom: 1px solid rgba(193, 193, 193, 0.25);
 }
 
 .nearby-coarse-actions {
@@ -399,16 +399,16 @@
   gap: 8px;
   padding: 12px 16px;
   border-radius: 12px;
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  color: #bae6fd;
+  background: rgba(165, 165, 165, 0.14);
+  border: 1px solid rgba(165, 165, 165, 0.35);
+  color: #dedede;
   font-weight: 700;
   font-size: 13.5px;
   flex-shrink: 0;
 }
 
 .nearby-phone-btn:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.22);
+  background: rgba(165, 165, 165, 0.22);
   color: #ffffff;
 }
 
@@ -416,8 +416,8 @@
   margin-bottom: 20px;
   padding: 20px;
   border-radius: 18px;
-  background: rgba(11, 27, 22, 0.94);
-  border: 1px solid rgba(56, 189, 248, 0.30);
+  background: rgba(17, 17, 17, 0.94);
+  border: 1px solid rgba(165, 165, 165, 0.30);
 }
 
 .nearby-bridge-grid {
@@ -449,9 +449,9 @@
   display: inline-block;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(53, 235, 150, 0.14);
-  border: 1px solid rgba(53, 235, 150, 0.30);
-  color: #35eb96;
+  background: rgba(245, 245, 245, 0.14);
+  border: 1px solid rgba(245, 245, 245, 0.30);
+  color: #f5f5f5;
   font-size: 12px;
   font-weight: 600;
   margin-bottom: 8px;
@@ -465,14 +465,14 @@
 
 .nearby-bridge-info p {
   margin: 0 0 10px;
-  color: #cbd5e1;
+  color: #d4d4d4;
   font-size: 13.5px;
   line-height: 1.5;
 }
 
 .nearby-bridge-expiry {
   font-size: 12.5px !important;
-  color: #7dd3fc !important;
+  color: #c4c4c4 !important;
 }
 
 .nearby-bridge-error {
@@ -481,5 +481,5 @@
   align-items: center;
   gap: 14px;
   flex-wrap: wrap;
-  color: #fecaca;
+  color: #d5d5d5;
 }

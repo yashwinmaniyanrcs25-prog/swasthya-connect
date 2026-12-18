@@ -1,4 +1,11 @@
 import { OAuth2Client } from "google-auth-library";
+import {
+  findUserByEmail,
+  findUserByGoogleSub,
+  insertUser,
+  normalizeEmail,
+  updateUserById,
+} from "./userRepository.js";
 
 const VALID_GOOGLE_ISSUERS = new Set([
   "https://accounts.google.com",
@@ -136,12 +143,14 @@ export async function verifyGoogleIdToken(
   };
 }
 
-export function authenticateGoogleUser({ payload, role, getUsers, saveUsers }) {
-  if (role !== "member" && role !== "worker") {
+export async function authenticateGoogleUser({ payload, role, getUsers, saveUsers }) {
+  if (role !== "member" && role !== "worker" && role !== "admin") {
     throw new GoogleAuthError("Invalid user role selected.", 400, "INVALID_ROLE");
   }
 
-  if (role === "worker" && !isAllowedWorkerEmail(payload.email)) {
+  const normalizedEmail = normalizeEmail(payload?.email);
+
+  if (role === "worker" && !isAllowedWorkerEmail(normalizedEmail)) {
     throw new GoogleAuthError(
       "Health Workers must use a @bitsathy.ac.in email.",
       400,
@@ -149,10 +158,14 @@ export function authenticateGoogleUser({ payload, role, getUsers, saveUsers }) {
     );
   }
 
-  const users = getUsers();
+  const useMemoryInjectedStore = typeof getUsers === "function" && typeof saveUsers === "function";
+  const memoryUsers = useMemoryInjectedStore ? getUsers() : null;
 
   // 1. Match by stable Google `sub` identifier first
-  const existingBySub = users.find((u) => u.googleSub && u.googleSub === payload.sub);
+  const existingBySub = useMemoryInjectedStore
+    ? memoryUsers.find((u) => u.googleSub && u.googleSub === payload.sub)
+    : await findUserByGoogleSub(payload.sub);
+
   if (existingBySub) {
     if (existingBySub.role !== role) {
       throw new GoogleAuthError(
@@ -169,7 +182,10 @@ export function authenticateGoogleUser({ payload, role, getUsers, saveUsers }) {
   }
 
   // 2. Check if email already exists under a local password account or different Google sub
-  const existingByEmail = users.find((u) => u.email === payload.email);
+  const existingByEmail = useMemoryInjectedStore
+    ? memoryUsers.find((u) => normalizeEmail(u.email) === normalizedEmail)
+    : await findUserByEmail(normalizedEmail);
+
   if (existingByEmail) {
     if (existingByEmail.googleSub && existingByEmail.googleSub !== payload.sub) {
       throw new GoogleAuthError(
@@ -177,6 +193,32 @@ export function authenticateGoogleUser({ payload, role, getUsers, saveUsers }) {
         409,
         "ACCOUNT_CONFLICT"
       );
+    }
+
+    // Provisioned admin/dual-enabled accounts can explicitly opt into Google linking
+    if (existingByEmail.role === role && existingByEmail.allowGoogleSignIn === true) {
+      const nextProvider = existingByEmail.password ? "dual" : "google";
+      if (useMemoryInjectedStore) {
+        existingByEmail.googleSub = payload.sub;
+        existingByEmail.emailVerified = true;
+        existingByEmail.authProvider = nextProvider;
+        saveUsers(memoryUsers);
+        return { isNewUser: false, user: existingByEmail };
+      }
+      const updated = await updateUserById(existingByEmail.id, {
+        googleSub: payload.sub,
+        emailVerified: true,
+        authProvider: nextProvider,
+      });
+      return {
+        isNewUser: false,
+        user: updated || {
+          ...existingByEmail,
+          googleSub: payload.sub,
+          emailVerified: true,
+          authProvider: nextProvider,
+        },
+      };
     }
 
     // Never overwrite passwords or silently merge local email/password accounts
@@ -187,21 +229,52 @@ export function authenticateGoogleUser({ payload, role, getUsers, saveUsers }) {
     );
   }
 
-  // 3. Create new user in existing JSON storage format
+  // Never allow public self-registration for administrators via Google Sign-In
+  if (role === "admin") {
+    throw new GoogleAuthError(
+      "Administrator accounts must be provisioned by a system administrator.",
+      403,
+      "ADMIN_PROVISION_REQUIRED"
+    );
+  }
+
+  // 3. Create new user in MongoDB `users` collection
   const newUser = {
     id: Date.now().toString(),
     name: payload.name,
-    email: payload.email,
+    email: normalizedEmail,
     password: null,
     role,
+    accountStatus: "active",
+    ...(role === "worker"
+      ? {
+          approvalStatus:
+            process.env.WORKER_REQUIRE_APPROVAL === "true" ? "pending" : "approved",
+        }
+      : {}),
     authProvider: "google",
     googleSub: payload.sub,
     emailVerified: true,
     createdAt: new Date().toISOString(),
   };
 
-  users.push(newUser);
-  saveUsers(users);
+  if (useMemoryInjectedStore) {
+    memoryUsers.push(newUser);
+    saveUsers(memoryUsers);
+  } else {
+    try {
+      await insertUser(newUser);
+    } catch (err) {
+      if (err?.code === 11000) {
+        throw new GoogleAuthError(
+          "An account with this email already exists.",
+          409,
+          "ACCOUNT_CONFLICT"
+        );
+      }
+      throw err;
+    }
+  }
 
   return {
     isNewUser: true,

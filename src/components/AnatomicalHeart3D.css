@@ -1,0 +1,44 @@
+/* ==========================================================================
+   DIGITAL PIXEL ANATOMICAL HEART — CANVAS STAGE
+   ========================================================================== */
+
+.sc-heart-stage {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  margin: 0 auto;
+}
+
+.sc-heart-canvas {
+  width: clamp(240px, 26vw, 350px);
+  aspect-ratio: 420 / 460;
+  height: auto;
+  display: block;
+}
+
+@media (max-width: 1024px) {
+  .sc-heart-stage {
+    min-height: 260px;
+    max-width: 300px;
+  }
+
+  .sc-heart-canvas {
+    width: clamp(210px, 30vw, 275px);
+  }
+}
+
+@media (max-width: 768px) {
+  .sc-heart-stage {
+    min-height: 210px;
+    max-width: 240px;
+  }
+
+  .sc-heart-canvas {
+    width: 210px;
+  }
+}

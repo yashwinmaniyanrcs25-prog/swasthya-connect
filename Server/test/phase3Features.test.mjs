@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { createSessionToken } from "../services/sessionService.js";
@@ -94,20 +95,37 @@ test("Feedback & Complaints Management and Family Health Profiles end-to-end", a
   const testSecret = "phase3-test-secret-123";
   process.env.SESSION_SECRET = testSecret;
 
-  const serverProc = spawn(process.execPath, ["server.js"], {
-    cwd: serverDir,
-    env: { ...process.env, PORT: String(testPort), SESSION_SECRET: testSecret },
-    stdio: "ignore",
-  });
+  const mongoStateFile = path.join(os.tmpdir(), `swasthya-p3-mongo-${Date.now()}.json`);
+  const startServer = () =>
+    spawn(process.execPath, ["server.js"], {
+      cwd: serverDir,
+      env: {
+        ...process.env,
+        PORT: String(testPort),
+        SESSION_SECRET: testSecret,
+        MONGODB_TEST_STATE_FILE: mongoStateFile,
+        MONGODB_TEST_SEED_USERS: JSON.stringify([
+          { id: "worker-p3-1", name: "Worker P3", email: "worker@bitsathy.ac.in", role: "worker", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+          { id: "member-p3-a", name: "Member P3 A", email: "alpha-p3@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+          { id: "member-p3-b", name: "Member P3 B", email: "beta-p3@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        ]),
+      },
+      stdio: "ignore",
+    });
 
-  for (let i = 0; i < 25; i += 1) {
-    try {
-      const probe = await fetch(`http://localhost:${testPort}/`);
-      if (probe.ok) break;
-    } catch {
-      await new Promise((r) => setTimeout(r, 150));
+  let serverProc = startServer();
+
+  const waitReady = async () => {
+    for (let i = 0; i < 30; i += 1) {
+      try {
+        const probe = await fetch(`http://localhost:${testPort}/`);
+        if (probe.ok) break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 150));
+      }
     }
-  }
+  };
+  await waitReady();
 
   const workerToken = createSessionToken({
     id: "worker-p3-1",
@@ -429,10 +447,7 @@ test("Feedback & Complaints Management and Family Health Profiles end-to-end", a
 
     // 7. Expired invitation is rejected
     const expiredInvId = "finv-expired-test";
-    const currentInvs = JSON.parse(
-      fs.readFileSync(path.join(serverDir, "family_sharing_invitations.json"), "utf8")
-    );
-    currentInvs.push({
+    const expiredRecord = {
       id: expiredInvId,
       profileId: adultProfId,
       profileName: "Beta Brother",
@@ -444,11 +459,19 @@ test("Feedback & Complaints Management and Family Health Profiles end-to-end", a
       status: "pending",
       expiresAt: new Date(Date.now() - 60000).toISOString(),
       createdAt: new Date(Date.now() - 120000).toISOString(),
-    });
-    fs.writeFileSync(
-      path.join(serverDir, "family_sharing_invitations.json"),
-      JSON.stringify(currentInvs, null, 2)
-    );
+    };
+    const stateObj = fs.existsSync(mongoStateFile)
+      ? JSON.parse(fs.readFileSync(mongoStateFile, "utf8"))
+      : {};
+    stateObj.family_sharing_invitations = [
+      ...(stateObj.family_sharing_invitations || []),
+      expiredRecord,
+    ];
+    fs.writeFileSync(mongoStateFile, JSON.stringify(stateObj));
+    serverProc.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    serverProc = startServer();
+    await waitReady();
 
     const expiredResp = await api(`/api/family-invitations/${expiredInvId}/respond`, {
       method: "PATCH",
@@ -465,6 +488,13 @@ test("Feedback & Complaints Management and Family Health Profiles end-to-end", a
     assert.equal(delMinor.status, 200);
   } finally {
     serverProc.kill();
+    if (fs.existsSync(mongoStateFile)) {
+      try {
+        fs.unlinkSync(mongoStateFile);
+      } catch {
+        // ignore cleanup
+      }
+    }
     for (const f of filesToBackup) {
       const fp = path.join(serverDir, f);
       if (backups[f] !== null) {

@@ -1,6 +1,12 @@
 import express from "express";
 import { requireAuth } from "../middleware/authMiddleware.js";
-import { DATA_FILES, readCollection, writeCollection } from "../services/dataStore.js";
+import {
+  COLLECTIONS,
+  findDocumentById,
+  insertDocument,
+  listDocuments,
+  updateDocumentById,
+} from "../services/mongoRepository.js";
 import { buildMemberTimeline } from "../services/timelineService.js";
 import {
   computeNextOccurrenceIso,
@@ -17,9 +23,9 @@ const router = express.Router();
 // PERSONAL HEALTH TIMELINE (OWNER ONLY)
 // ==========================================
 
-router.get("/health-timeline", requireAuth, (req, res) => {
+router.get("/health-timeline", requireAuth, async (req, res) => {
   try {
-    const result = buildMemberTimeline(req.user.uid, {
+    const result = await buildMemberTimeline(req.user.uid, {
       type: req.query.type,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
@@ -51,9 +57,9 @@ router.get("/health-timeline", requireAuth, (req, res) => {
 // PERSONAL HEALTH REMINDERS (OWNER ONLY)
 // ==========================================
 
-router.get("/reminders", requireAuth, (req, res) => {
+router.get("/reminders", requireAuth, async (req, res) => {
   try {
-    const { reminders: allReminders } = processDueReminders(req.user.uid);
+    const { reminders: allReminders } = await processDueReminders(req.user.uid);
     const mine = allReminders.filter((r) => r.memberId === req.user.uid);
     const nowMs = Date.now();
 
@@ -110,10 +116,9 @@ router.get("/reminders", requireAuth, (req, res) => {
   }
 });
 
-router.get("/reminders/:id", requireAuth, (req, res) => {
+router.get("/reminders/:id", requireAuth, async (req, res) => {
   try {
-    const reminders = readCollection(DATA_FILES.reminders);
-    const item = reminders.find((r) => String(r.id) === String(req.params.id));
+    const item = await findDocumentById(COLLECTIONS.reminders, req.params.id);
     if (!item) {
       return res.status(404).json({ success: false, message: "Reminder not found." });
     }
@@ -129,7 +134,7 @@ router.get("/reminders/:id", requireAuth, (req, res) => {
   }
 });
 
-router.post("/reminders", requireAuth, (req, res) => {
+router.post("/reminders", requireAuth, async (req, res) => {
   try {
     const { type, title, notes, dueAt, recurrence = "none" } = req.body || {};
     const normalizedType = (type || "").toString().trim().toLowerCase();
@@ -170,10 +175,9 @@ router.post("/reminders", requireAuth, (req, res) => {
       });
     }
 
-    const reminders = readCollection(DATA_FILES.reminders);
-    const duplicate = reminders.find(
+    const mine = await listDocuments(COLLECTIONS.reminders, { memberId: req.user.uid });
+    const duplicate = mine.find(
       (r) =>
-        r.memberId === req.user.uid &&
         r.status === "scheduled" &&
         r.type === normalizedType &&
         r.title.toLowerCase() === trimmedTitle.toLowerCase() &&
@@ -204,8 +208,7 @@ router.post("/reminders", requireAuth, (req, res) => {
       updatedAt: nowIso,
     };
 
-    reminders.unshift(newReminder);
-    writeCollection(DATA_FILES.reminders, reminders);
+    await insertDocument(COLLECTIONS.reminders, newReminder);
 
     return res.status(201).json({
       success: true,
@@ -220,15 +223,12 @@ router.post("/reminders", requireAuth, (req, res) => {
   }
 });
 
-router.patch("/reminders/:id", requireAuth, (req, res) => {
+router.patch("/reminders/:id", requireAuth, async (req, res) => {
   try {
-    const reminders = readCollection(DATA_FILES.reminders);
-    const idx = reminders.findIndex((r) => String(r.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.reminders, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Reminder not found." });
     }
-
-    const current = reminders[idx];
     if (current.memberId !== req.user.uid) {
       return res.status(403).json({
         success: false,
@@ -321,13 +321,12 @@ router.patch("/reminders/:id", requireAuth, (req, res) => {
     }
 
     next.updatedAt = nowIso;
-    reminders[idx] = next;
-    writeCollection(DATA_FILES.reminders, reminders);
+    const saved = (await updateDocumentById(COLLECTIONS.reminders, current.id, next)) || next;
 
     return res.json({
       success: true,
       message: "Health reminder updated.",
-      reminder: next,
+      reminder: saved,
     });
   } catch {
     return res.status(500).json({
@@ -337,14 +336,12 @@ router.patch("/reminders/:id", requireAuth, (req, res) => {
   }
 });
 
-router.delete("/reminders/:id", requireAuth, (req, res) => {
+router.delete("/reminders/:id", requireAuth, async (req, res) => {
   try {
-    const reminders = readCollection(DATA_FILES.reminders);
-    const idx = reminders.findIndex((r) => String(r.id) === String(req.params.id));
-    if (idx === -1) {
+    const current = await findDocumentById(COLLECTIONS.reminders, req.params.id);
+    if (!current) {
       return res.status(404).json({ success: false, message: "Reminder not found." });
     }
-    const current = reminders[idx];
     if (current.memberId !== req.user.uid) {
       return res.status(403).json({
         success: false,
@@ -359,17 +356,20 @@ router.delete("/reminders/:id", requireAuth, (req, res) => {
       });
     }
 
-    reminders[idx] = {
-      ...current,
+    const patch = {
       status: "cancelled",
       updatedAt: new Date().toISOString(),
     };
-    writeCollection(DATA_FILES.reminders, reminders);
+    const updatedReminder =
+      (await updateDocumentById(COLLECTIONS.reminders, current.id, patch)) || {
+        ...current,
+        ...patch,
+      };
 
     return res.json({
       success: true,
       message: "Health reminder cancelled.",
-      reminder: reminders[idx],
+      reminder: updatedReminder,
     });
   } catch {
     return res.status(500).json({

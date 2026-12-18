@@ -21,7 +21,16 @@ test("Emergency Assistance contacts & Health Education Library end-to-end", asyn
 
   const serverProc = spawn(process.execPath, ["server.js"], {
     cwd: serverDir,
-    env: { ...process.env, PORT: String(testPort), SESSION_SECRET: testSecret },
+    env: {
+      ...process.env,
+      PORT: String(testPort),
+      SESSION_SECRET: testSecret,
+      MONGODB_TEST_SEED_USERS: JSON.stringify([
+        { id: "worker-p6-1", name: "Worker P6", email: "worker@bitsathy.ac.in", role: "worker", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        { id: "member-p6-a", name: "Member P6 A", email: "membera@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        { id: "member-p6-b", name: "Member P6 B", email: "memberb@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+      ]),
+    },
     stdio: "ignore",
   });
 

@@ -1,9 +1,9 @@
 import {
-  createNotification,
-  DATA_FILES,
-  readCollection,
-  writeCollection,
-} from "./dataStore.js";
+  COLLECTIONS,
+  createNotificationRecord,
+  listDocuments,
+  updateDocumentById,
+} from "./mongoRepository.js";
 
 export const REMINDER_TYPES = new Set([
   "medicine",
@@ -49,25 +49,34 @@ export function computeNextOccurrenceIso(currentDueIso, recurrence) {
  * Idempotently processes due scheduled reminders and generates at most one
  * in-app notification per reminder occurrence (persisted via lastNotifiedOccurrence).
  */
-export function processDueReminders(memberId = null, now = new Date()) {
-  const reminders = readCollection(DATA_FILES.reminders);
+export async function processDueReminders(memberId = null, now = new Date()) {
+  const reminders = await listDocuments(
+    COLLECTIONS.reminders,
+    memberId ? { memberId } : {}
+  );
   const nowMs = now.getTime();
-  let modified = false;
   let generatedCount = 0;
 
-  const updated = reminders.map((rem) => {
-    if (memberId && rem.memberId !== memberId) return rem;
-    if (rem.status !== "scheduled") return rem;
+  const updated = [];
+  for (const rem of reminders) {
+    if (rem.status !== "scheduled") {
+      updated.push(rem);
+      continue;
+    }
 
     const dueMs = new Date(rem.dueAt).getTime();
-    if (Number.isNaN(dueMs) || dueMs > nowMs) return rem;
+    if (Number.isNaN(dueMs) || dueMs > nowMs) {
+      updated.push(rem);
+      continue;
+    }
 
     // Occurrence key is the scheduled dueAt ISO timestamp
     if (rem.lastNotifiedOccurrence === rem.dueAt) {
-      return rem;
+      updated.push(rem);
+      continue;
     }
 
-    createNotification({
+    await createNotificationRecord({
       title: "Health Reminder Due",
       message: `${rem.title}${rem.notes ? ` — ${rem.notes}` : ""}`,
       targetRole: "member",
@@ -75,18 +84,13 @@ export function processDueReminders(memberId = null, now = new Date()) {
       type: "reminder",
     });
 
-    modified = true;
     generatedCount += 1;
-
-    return {
-      ...rem,
+    const patch = {
       lastNotifiedOccurrence: rem.dueAt,
       lastNotifiedAt: now.toISOString(),
     };
-  });
-
-  if (modified) {
-    writeCollection(DATA_FILES.reminders, updated);
+    await updateDocumentById(COLLECTIONS.reminders, rem.id, patch);
+    updated.push({ ...rem, ...patch });
   }
 
   return { generatedCount, reminders: updated };

@@ -1,9 +1,9 @@
 import crypto from "crypto";
 import { validateCoordinates } from "./nearbyFacilitiesService.js";
+import { COLLECTIONS, deleteDocuments, getCollection } from "./mongoRepository.js";
 
 const PAIRING_TTL_MS = 2 * 60 * 1000;
 const MAX_ACTIVE_SESSIONS = 200;
-const pairingSessions = new Map();
 
 export class LocationBridgeError extends Error {
   constructor(message, statusCode = 400, code = "BRIDGE_ERROR") {
@@ -14,59 +14,61 @@ export class LocationBridgeError extends Error {
   }
 }
 
-export function resetPairingSessionsForTests() {
-  pairingSessions.clear();
+export async function resetPairingSessionsForTests() {
+  await deleteDocuments(COLLECTIONS.locationBridgeSessions, {});
 }
 
-function purgeExpiredSessions() {
-  const now = Date.now();
-  for (const [token, session] of pairingSessions.entries()) {
-    if (now >= session.expiresAt) {
-      pairingSessions.delete(token);
-    }
-  }
+async function purgeExpiredSessions(col) {
+  const nowMs = Date.now();
+  await col.deleteMany({ expiresAtMs: { $lte: nowMs } });
 }
 
-export function createPairingSession(ownerUid, { ttlMs = PAIRING_TTL_MS } = {}) {
+export async function createPairingSession(ownerUid, { ttlMs = PAIRING_TTL_MS } = {}) {
   if (!ownerUid) {
     throw new LocationBridgeError("Authentication required.", 401, "UNAUTHORIZED");
   }
 
-  purgeExpiredSessions();
+  const col = await getCollection(COLLECTIONS.locationBridgeSessions);
+  await purgeExpiredSessions(col);
 
-  if (pairingSessions.size >= MAX_ACTIVE_SESSIONS) {
-    const oldestKey = pairingSessions.keys().next().value;
-    if (oldestKey) pairingSessions.delete(oldestKey);
+  const activeCount = await col.countDocuments({});
+  if (activeCount >= MAX_ACTIVE_SESSIONS) {
+    const oldest = await col.find({}).sort({ createdAt: 1 }).limit(1).toArray();
+    if (oldest[0]?.token) {
+      await col.deleteOne({ token: oldest[0].token });
+    }
   }
 
   const token = crypto.randomBytes(32).toString("base64url");
   const now = Date.now();
+  const expiresAtMs = now + ttlMs;
   const session = {
     token,
     ownerUid,
     status: "waiting",
     createdAt: now,
-    expiresAt: now + ttlMs,
+    expiresAtMs,
+    expiresAt: new Date(expiresAtMs),
     location: null,
   };
 
-  pairingSessions.set(token, session);
+  await col.insertOne(session);
 
   return {
     token,
-    expiresAt: session.expiresAt,
+    expiresAt: expiresAtMs,
     ttlSeconds: Math.round(ttlMs / 1000),
   };
 }
 
-function getAuthorizedSession(token, actorUid) {
-  purgeExpiredSessions();
-
+async function getAuthorizedSession(token, actorUid) {
   if (typeof token !== "string" || token.trim().length < 16) {
     throw new LocationBridgeError("Invalid pairing token.", 400, "INVALID_PAIRING_TOKEN");
   }
 
-  const session = pairingSessions.get(token);
+  const col = await getCollection(COLLECTIONS.locationBridgeSessions);
+  await purgeExpiredSessions(col);
+  const session = await col.findOne({ token });
   if (!session) {
     throw new LocationBridgeError(
       "Pairing session expired or does not exist.",
@@ -75,8 +77,8 @@ function getAuthorizedSession(token, actorUid) {
     );
   }
 
-  if (Date.now() >= session.expiresAt) {
-    pairingSessions.delete(token);
+  if (Date.now() >= session.expiresAtMs) {
+    await col.deleteOne({ token });
     throw new LocationBridgeError("Pairing session has expired.", 410, "PAIRING_EXPIRED");
   }
 
@@ -88,22 +90,24 @@ function getAuthorizedSession(token, actorUid) {
     );
   }
 
-  return session;
+  return { col, session };
 }
 
-export function markPhoneConnected(token, actorUid) {
-  const session = getAuthorizedSession(token, actorUid);
-  if (session.status === "waiting") {
-    session.status = "connected";
+export async function markPhoneConnected(token, actorUid) {
+  const { col, session } = await getAuthorizedSession(token, actorUid);
+  let status = session.status;
+  if (status === "waiting") {
+    status = "connected";
+    await col.updateOne({ token }, { $set: { status: "connected" } });
   }
   return {
-    status: session.status,
-    expiresAt: session.expiresAt,
+    status,
+    expiresAt: session.expiresAtMs,
   };
 }
 
-export function submitPhoneLocation(token, actorUid, payload = {}) {
-  const session = getAuthorizedSession(token, actorUid);
+export async function submitPhoneLocation(token, actorUid, payload = {}) {
+  const { col, session } = await getAuthorizedSession(token, actorUid);
 
   if (session.status === "received" || session.location !== null) {
     throw new LocationBridgeError(
@@ -123,27 +127,31 @@ export function submitPhoneLocation(token, actorUid, payload = {}) {
       ? payload.timestamp
       : Date.now();
 
-  session.location = {
+  const location = {
     lat,
     lng,
     accuracy,
     timestamp,
     source: "Paired phone GPS",
   };
-  session.status = "received";
+
+  await col.updateOne(
+    { token, status: { $ne: "received" } },
+    { $set: { location, status: "received" } }
+  );
 
   return {
     status: "received",
   };
 }
 
-export function pollPairingStatus(token, actorUid) {
-  const session = getAuthorizedSession(token, actorUid);
+export async function pollPairingStatus(token, actorUid) {
+  const { col, session } = await getAuthorizedSession(token, actorUid);
 
   if (session.status === "received" && session.location) {
     const location = session.location;
     // One-time handoff: invalidate and remove immediately upon retrieval
-    pairingSessions.delete(token);
+    await col.deleteOne({ token });
     return {
       status: "received",
       location,
@@ -152,12 +160,12 @@ export function pollPairingStatus(token, actorUid) {
 
   return {
     status: session.status,
-    expiresAt: session.expiresAt,
+    expiresAt: session.expiresAtMs,
   };
 }
 
-export function cancelPairingSession(token, actorUid) {
-  const session = getAuthorizedSession(token, actorUid);
-  pairingSessions.delete(session.token);
+export async function cancelPairingSession(token, actorUid) {
+  const { col, session } = await getAuthorizedSession(token, actorUid);
+  await col.deleteOne({ token: session.token });
   return { cancelled: true };
 }

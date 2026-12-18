@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { createSessionToken } from "../services/sessionService.js";
@@ -37,10 +38,20 @@ test("Personal Health Timeline & Health Reminders end-to-end", async () => {
   const testSecret = "phase2-test-secret-123";
   process.env.SESSION_SECRET = testSecret;
 
+  const mongoStateFile = path.join(os.tmpdir(), `swasthya-p2-mongo-${Date.now()}.json`);
   const startServer = () =>
     spawn(process.execPath, ["server.js"], {
       cwd: serverDir,
-      env: { ...process.env, PORT: String(testPort), SESSION_SECRET: testSecret },
+      env: {
+        ...process.env,
+        PORT: String(testPort),
+        SESSION_SECRET: testSecret,
+        MONGODB_TEST_STATE_FILE: mongoStateFile,
+        MONGODB_TEST_SEED_USERS: JSON.stringify([
+          { id: "member-p2-a", name: "Member P2 A", email: "membera@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+          { id: "member-p2-b", name: "Member P2 B", email: "memberb@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        ]),
+      },
       stdio: "ignore",
     });
 
@@ -209,6 +220,12 @@ test("Personal Health Timeline & Health Reminders end-to-end", async () => {
         2
       )
     );
+
+    serverProc.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    if (fs.existsSync(mongoStateFile)) fs.unlinkSync(mongoStateFile);
+    serverProc = startServer();
+    await waitReady();
 
     // 2. Timeline returns only Member A's 5 eligible events in reverse chronological order
     const tlRes = await api("/api/health-timeline", { token: memberAToken });
@@ -396,10 +413,17 @@ test("Personal Health Timeline & Health Reminders end-to-end", async () => {
     assert.equal(cancelWeekly.json.reminder.status, "cancelled");
 
     // Cancelled reminder cannot trigger notifications even if due
-    const directCheck = processDueReminders("member-p2-a", new Date(Date.now() + 10 * 86400000));
+    const directCheck = await processDueReminders("member-p2-a", new Date(Date.now() + 10 * 86400000));
     assert.ok(directCheck.generatedCount >= 0);
   } finally {
     serverProc.kill();
+    if (fs.existsSync(mongoStateFile)) {
+      try {
+        fs.unlinkSync(mongoStateFile);
+      } catch {
+        // ignore cleanup
+      }
+    }
     for (const f of filesToBackup) {
       const fp = path.join(serverDir, f);
       if (backups[f] !== null) {

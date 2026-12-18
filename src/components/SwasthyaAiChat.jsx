@@ -1,41 +1,59 @@
 import { useEffect, useRef, useState } from "react";
 import { apiUrl } from "../config/api";
+import { isDemoModeEnabled } from "../config/demoMode.js";
+import { handleDemoAiRequest } from "../demo/demoApiHandler.js";
+import TactileButton from "./ui/TactileButton";
+import {
+  BandageIcon,
+  BrandMarkIcon,
+  CampIcon,
+  ChatBubbleIcon,
+  EnergyIcon,
+  FacilityIcon,
+  GlobeIcon,
+  LungsIcon,
+  OverviewIcon,
+  PhoneIcon,
+  ReportIcon,
+  ThermometerIcon,
+  WorkerRoleIcon,
+} from "./ui/MonoIcons";
 import "./SwasthyaAiChat.css";
 
 const QUICK_PROMPTS = [
   {
     id: "fever",
-    icon: "🌡️",
+    icon: <ThermometerIcon size={18} />,
     title: "Fever and headache",
     prompt: "I have had a fever and headache. Can you help me understand what to watch out for?",
   },
   {
     id: "cough",
-    icon: "🫁",
+    icon: <LungsIcon size={18} />,
     title: "Cough and cold",
     prompt: "I have a cough and cold symptoms. What general steps and warning signs should I know?",
   },
   {
     id: "stomach",
-    icon: "🩺",
+    icon: <WorkerRoleIcon size={18} />,
     title: "Stomach discomfort",
     prompt: "I am experiencing stomach discomfort. What questions matter and when should I see a doctor?",
   },
   {
     id: "tiredness",
-    icon: "⚡",
+    icon: <EnergyIcon size={18} />,
     title: "Unusual tiredness",
     prompt: "I have been feeling unusually tired lately. What general factors could be involved?",
   },
   {
     id: "skin",
-    icon: "🩹",
+    icon: <BandageIcon size={18} />,
     title: "Skin irritation",
     prompt: "I noticed some skin irritation or rash. What should I monitor and when is care needed?",
   },
   {
     id: "general",
-    icon: "💬",
+    icon: <ChatBubbleIcon size={18} />,
     title: "General health questions",
     prompt: "I have a general health question and would like guidance on next steps.",
   },
@@ -51,7 +69,7 @@ const URGENCY_LABELS = {
 const LOCALIZED_CARD_UI = {
   english: {
     emergencyBadge: "EMERGENCY SAFETY ALERT",
-    call112: "📞 Call 112 (Emergency India)",
+    call112: "Call 112 (Emergency India)",
     followUp: "Follow-up Question",
     explanations: "Possible Explanations",
     warnings: "Warning Signs to Watch For",
@@ -72,7 +90,7 @@ const LOCALIZED_CARD_UI = {
   },
   tamil: {
     emergencyBadge: "அவசர பாதுகாப்பு எச்சரிக்கை",
-    call112: "📞 112 அழைக்கவும் (அவசர உதவி)",
+    call112: "112 அழைக்கவும் (அவசர உதவி)",
     followUp: "தொடர் கேள்வி",
     explanations: "சாத்தியமான காரணங்கள்",
     warnings: "கவனிக்க வேண்டிய எச்சரிக்கை அறிகுறிகள்",
@@ -93,7 +111,7 @@ const LOCALIZED_CARD_UI = {
   },
   thanglish: {
     emergencyBadge: "EMERGENCY SAFETY ALERT",
-    call112: "📞 112 Call Pannunga (Emergency)",
+    call112: "112 Call Pannunga (Emergency)",
     followUp: "Adutha Kelvi (Follow-up)",
     explanations: "Saathiyamana Kaaranangal",
     warnings: "Gavanikka Vendiya Warning Signs",
@@ -169,6 +187,19 @@ export default function SwasthyaAiChat({
     let active = true;
 
     async function checkStatus() {
+      if (isDemoModeEnabled()) {
+        const demoRes = handleDemoAiRequest("/ai/status");
+        if (active) {
+          setBackendStatus({
+            loading: false,
+            available: Boolean(demoRes.data.available),
+            model: demoRes.data.model || "Swasthya Demo Guide",
+            offline: false,
+          });
+        }
+        return;
+      }
+
       try {
         const res = await fetch(apiUrl("/ai/status"));
         if (!res.ok) {
@@ -258,25 +289,39 @@ export default function SwasthyaAiChat({
     setMessages((prev) => [...prev, userMsg]);
 
     try {
-      const response = await fetch(apiUrl("/ai/chat"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      let responseOk = false;
+      let data = {};
+
+      if (isDemoModeEnabled()) {
+        const demoRes = handleDemoAiRequest("/ai/chat", {
           message: text,
           history: historyPayload,
           consent: true,
-        }),
-      });
+        });
+        responseOk = demoRes.ok;
+        data = demoRes.data;
+      } else {
+        const response = await fetch(apiUrl("/ai/chat"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: text,
+            history: historyPayload,
+            consent: true,
+          }),
+        });
 
-      const data = await response.json().catch(() => ({}));
+        data = await response.json().catch(() => ({}));
+        responseOk = response.ok;
+      }
 
       if (requestEpoch !== conversationEpochRef.current) {
         return;
       }
 
-      if (!response.ok || !data.success) {
+      if (!responseOk || !data.success) {
         throw new Error(
           data.message ||
             "Swasthya AI could not process your request right now. Please try again."
@@ -416,7 +461,7 @@ export default function SwasthyaAiChat({
           onClick={() => onNavigateHome("overview")}
           style={{ cursor: "pointer" }}
         >
-          <div className="brand-icon">🩺</div>
+          <div className="brand-icon"><BrandMarkIcon size={18} /></div>
           <div>
             <strong>Swasthya</strong>
             <span>Connect</span>
@@ -428,19 +473,23 @@ export default function SwasthyaAiChat({
             className="nav-link"
             onClick={() => onNavigateHome("overview")}
           >
-            🏠 Overview
+            <OverviewIcon />
+            <span>Overview</span>
           </button>
 
           <button className="nav-link" onClick={onOpenFacilities}>
-            🏥 Facilities
+            <FacilityIcon />
+            <span>Facilities</span>
           </button>
 
           <button className="nav-link" onClick={() => onNavigateHome("camps")}>
-            🩺 Camps
+            <CampIcon />
+            <span>Camps</span>
           </button>
 
           <button className="nav-link" onClick={() => onNavigateHome("reports")}>
-            📋 Reports
+            <ReportIcon />
+            <span>Reports</span>
           </button>
 
           <button className="nav-link nav-link-ai active" aria-current="page">
@@ -467,9 +516,9 @@ export default function SwasthyaAiChat({
               </button>
             </>
           ) : (
-            <button className="signin-button" onClick={onOpenSignIn}>
+            <TactileButton variant="primary" size="sm" className="signin-button" onClick={onOpenSignIn}>
               Sign In →
-            </button>
+            </TactileButton>
           )}
         </div>
       </nav>
@@ -491,7 +540,8 @@ export default function SwasthyaAiChat({
                     className="ai-lang-pill"
                     title="Automatically detected conversation language"
                   >
-                    🌐 {detectedLanguage.label}
+                    <GlobeIcon />
+                    <span>{detectedLanguage.label}</span>
                   </span>
                 )}
               </div>
@@ -635,14 +685,16 @@ export default function SwasthyaAiChat({
 
                         <div className="ai-emergency-actions-row">
                           <a href="tel:112" className="ai-call-112-btn">
-                            {emergencyLang.call112}
+                            <PhoneIcon />
+                            <span>{emergencyLang.call112}</span>
                           </a>
                           <button
                             type="button"
                             className="ai-btn-secondary"
                             onClick={onOpenFacilities}
                           >
-                            🏥 View Nearby Facilities
+                            <FacilityIcon size={14} />
+                            <span>View Nearby Facilities</span>
                           </button>
                         </div>
 
@@ -790,6 +842,7 @@ export default function SwasthyaAiChat({
           <div className="ai-composer">
             <textarea
               ref={textareaRef}
+              className="sc-bare-input"
               rows={2}
               value={input}
               onChange={(e) => setInput(e.target.value)}

@@ -4,8 +4,8 @@
   "description": "Community healthcare platform with offline Health Education Library.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#04110c",
-  "theme_color": "#061812",
+  "background_color": "#080808",
+  "theme_color": "#111111",
   "icons": [
     {
       "src": "/favicon.svg",

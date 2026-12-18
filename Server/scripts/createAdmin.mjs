@@ -1,10 +1,8 @@
 import dotenv from "dotenv";
 import readline from "readline";
 import { bootstrapAdminAccount } from "../services/adminBootstrapService.js";
-import { ensureDataFiles } from "../services/dataStore.js";
 
 dotenv.config();
-ensureDataFiles();
 
 function promptLine(rl, question) {
   return new Promise((resolve) => {

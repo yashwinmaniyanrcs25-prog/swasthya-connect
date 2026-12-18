@@ -1,6 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
+import {
+  DEMO_CREDENTIALS,
+  isDemoModeEnabled,
+  setRuntimeDemoMode,
+} from "./config/demoMode.js";
+import { handleDemoAuthRequest } from "./demo/demoApiHandler.js";
+import TactileButton from "./components/ui/TactileButton";
+import {
+  AdminRoleIcon,
+  BellIcon,
+  BrandMarkIcon,
+  CampIcon,
+  EyeIcon,
+  FacilityIcon,
+  HeartPulseIcon,
+  OverviewIcon,
+  PinIcon,
+  ReportIcon,
+  UserRoleIcon,
+  WorkerRoleIcon,
+} from "./components/ui/MonoIcons";
 import SwasthyaAiChat, { AiSparkIcon } from "./components/SwasthyaAiChat";
+import AnatomicalHeart3D from "./components/AnatomicalHeart3D";
 import GoogleSignInButton from "./components/GoogleSignInButton";
 import NearbyFacilitiesSection from "./components/NearbyFacilitiesSection";
 import PhoneLocationSharePage from "./components/PhoneLocationSharePage";
@@ -93,6 +115,13 @@ function App() {
   const [role, setRole] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [authView, setAuthView] = useState("signin");
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [resetRequested, setResetRequested] = useState(false);
+  const [passwordNotSetPrompt, setPasswordNotSetPrompt] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeSection, setActiveSection] = useState("overview");
@@ -421,6 +450,7 @@ function App() {
 
 const loginUser = async () => {
   setMessage("");
+  setPasswordNotSetPrompt(false);
 
   if (!email.trim()) {
     setMessage("Please enter your email address.");
@@ -432,42 +462,43 @@ const loginUser = async () => {
     return;
   }
 
-  if (
-    role === "worker" &&
-    (() => {
-      const parts = email.trim().toLowerCase().split("@");
-      return parts.length !== 2 || !parts[0] || parts[1] !== "bitsathy.ac.in";
-    })()
-  ) {
-    setMessage(
-      "Health Workers must use their @bitsathy.ac.in email."
-    );
-    return;
-  }
-
   try {
     setLoading(true);
 
-    const response = await fetch(
-      apiUrl("/login"),
-      {
-        method: "POST",
+    let responseOk = false;
+    let data = {};
 
-        headers: {
-          "Content-Type": "application/json",
-        },
+    if (isDemoModeEnabled()) {
+      const demoRes = handleDemoAuthRequest("/login", {
+        email: email.trim(),
+        password,
+        role,
+      });
+      responseOk = demoRes.ok;
+      data = demoRes.data;
+    } else {
+      const response = await fetch(
+        apiUrl("/login"),
+        {
+          method: "POST",
 
-        body: JSON.stringify({
-          email: email.trim(),
-          password: password,
-          role: role,
-        }),
-      }
-    );
+          headers: {
+            "Content-Type": "application/json",
+          },
 
-    const data = await response.json();
+          body: JSON.stringify({
+            email: email.trim(),
+            password: password,
+            role: role,
+          }),
+        }
+      );
 
-    if (data.success) {
+      data = await response.json().catch(() => ({}));
+      responseOk = response.ok;
+    }
+
+    if (responseOk && data.success) {
       if (data.sessionToken) {
         sessionStorage.setItem("swasthya_session_token", data.sessionToken);
       }
@@ -492,6 +523,9 @@ const loginUser = async () => {
 
     } else {
 
+      if (data.code === "PASSWORD_NOT_SET") {
+        setPasswordNotSetPrompt(true);
+      }
       setMessage(
         data.message || "Login failed."
       );
@@ -512,9 +546,179 @@ const loginUser = async () => {
 
   }
 };
+
+const registerUser = async () => {
+  setMessage("");
+
+  if (!fullName.trim() || !email.trim() || !password) {
+    setMessage("Full name, email address, and password are required.");
+    return;
+  }
+
+  if (password.length < 6) {
+    setMessage("Password must contain at least 6 characters.");
+    return;
+  }
+
+  if (
+    role === "worker" &&
+    (() => {
+      const parts = email.trim().toLowerCase().split("@");
+      return parts.length !== 2 || !parts[0] || parts[1] !== "bitsathy.ac.in";
+    })()
+  ) {
+    setMessage("Health Workers must use their @bitsathy.ac.in email.");
+    return;
+  }
+
+  try {
+    setLoading(true);
+    let responseOk = false;
+    let data = {};
+    if (isDemoModeEnabled()) {
+      const demoRes = handleDemoAuthRequest("/register", {
+        name: fullName.trim(),
+        email: email.trim(),
+        password,
+        role,
+      });
+      responseOk = demoRes.ok;
+      data = demoRes.data;
+    } else {
+      const response = await fetch(apiUrl("/register"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: fullName.trim(),
+          email: email.trim(),
+          password,
+          role,
+        }),
+      });
+      data = await response.json();
+      responseOk = response.ok;
+    }
+    if (!responseOk || !data.success) {
+      setMessage(data.message || "Unable to create account.");
+      return;
+    }
+
+    setPassword("");
+    setFullName("");
+    setAuthView("signin");
+    setMessage(
+      data.user?.approvalStatus === "pending"
+        ? "Account created. Your Health Worker account is pending administrator approval."
+        : "Account created successfully. Please sign in with your email and password."
+    );
+  } catch (error) {
+    console.error(error);
+    setMessage("Unable to connect to the server. Please make sure the backend is running.");
+  } finally {
+    setLoading(false);
+  }
+};
+
+const requestPasswordReset = async () => {
+  setMessage("");
+  if (!email.trim()) {
+    setMessage("Please enter your email address first.");
+    return;
+  }
+
+  try {
+    setLoading(true);
+    let responseOk = false;
+    let data = {};
+    if (isDemoModeEnabled()) {
+      const demoRes = handleDemoAuthRequest("/auth/password-reset/request", {
+        email: email.trim(),
+        role,
+      });
+      responseOk = demoRes.ok;
+      data = demoRes.data;
+    } else {
+      const response = await fetch(apiUrl("/auth/password-reset/request"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), role }),
+      });
+      data = await response.json();
+      responseOk = response.ok;
+    }
+    if (!responseOk || !data.success) {
+      setMessage(data.message || "Unable to request password reset.");
+      return;
+    }
+    setResetRequested(true);
+    setMessage(data.message || "Verification code issued. Check your email or server log.");
+  } catch (error) {
+    console.error(error);
+    setMessage("Unable to connect to the server. Please make sure the backend is running.");
+  } finally {
+    setLoading(false);
+  }
+};
+
+const confirmPasswordReset = async () => {
+  setMessage("");
+  if (!email.trim() || !resetCode.trim() || !newPassword) {
+    setMessage("Email, verification code, and new password are required.");
+    return;
+  }
+  if (newPassword.length < 6) {
+    setMessage("Password must contain at least 6 characters.");
+    return;
+  }
+
+  try {
+    setLoading(true);
+    let responseOk = false;
+    let data = {};
+    if (isDemoModeEnabled()) {
+      const demoRes = handleDemoAuthRequest("/auth/password-reset/confirm", {
+        email: email.trim(),
+        role,
+        code: resetCode.trim(),
+        newPassword,
+      });
+      responseOk = demoRes.ok;
+      data = demoRes.data;
+    } else {
+      const response = await fetch(apiUrl("/auth/password-reset/confirm"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          role,
+          code: resetCode.trim(),
+          newPassword,
+        }),
+      });
+      data = await response.json();
+      responseOk = response.ok;
+    }
+    if (!responseOk || !data.success) {
+      setMessage(data.message || "Unable to update password.");
+      return;
+    }
+    setResetCode("");
+    setNewPassword("");
+    setResetRequested(false);
+    setAuthView("signin");
+    setMessage(data.message || "Password updated. Please sign in.");
+  } catch (error) {
+    console.error(error);
+    setMessage("Unable to connect to the server. Please make sure the backend is running.");
+  } finally {
+    setLoading(false);
+  }
+};
  
   const signOut = () => {
-    fetch(apiUrl("/auth/logout"), { method: "POST" }).catch(() => {});
+    if (!isDemoModeEnabled()) {
+      fetch(apiUrl("/auth/logout"), { method: "POST" }).catch(() => {});
+    }
     sessionStorage.removeItem("swasthya_session_token");
     window.google?.accounts?.id?.disableAutoSelect?.();
     didRestoreSessionRef.current = false;
@@ -563,23 +767,25 @@ const loginUser = async () => {
             <span>{userProfile.name || userProfile.email}</span>
             <span className="auth-user-role">{userProfile.role}</span>
           </div>
-          <button
+          <TactileButton
+            variant={onDashboard ? "primary" : "secondary"}
+            size="sm"
             className={`nav-dashboard-btn ${onDashboard ? "active" : ""}`}
             onClick={() => setScreen(targetDash)}
           >
             {onDashboard ? "Dashboard" : "← Back to Dashboard"}
-          </button>
-          <button className="signin-button" onClick={signOut}>
+          </TactileButton>
+          <TactileButton variant="secondary" size="sm" className="signin-button" onClick={signOut}>
             Logout →
-          </button>
+          </TactileButton>
         </>
       );
     }
 
     return (
-      <button className="signin-button" onClick={openSignIn}>
+      <TactileButton variant="primary" size="sm" className="signin-button" onClick={openSignIn}>
         Sign In →
-      </button>
+      </TactileButton>
     );
   };
 
@@ -611,68 +817,19 @@ const loginUser = async () => {
 
   if (screen === "home") {
     return (
-      <div className="dashboard">
-  {/* everything else */}
-        <div className="medical-background">
-
-  <div className="medical-orb orb-one"></div>
-  <div className="medical-orb orb-two"></div>
-  <div className="medical-orb orb-three"></div>
-
-  <div className="medical-grid"></div>
-
-  <div className="ecg-line">
-    <svg
-      viewBox="0 0 1200 180"
-      preserveAspectRatio="none"
-    >
-      <path
-        d="M0 90
-           L120 90
-           L150 90
-           L170 55
-           L190 125
-           L215 90
-           L330 90
-           L350 90
-           L370 40
-           L395 140
-           L420 90
-           L540 90
-           L560 90
-           L580 60
-           L600 120
-           L625 90
-           L760 90
-           L780 90
-           L800 45
-           L825 135
-           L850 90
-           L980 90
-           L1000 90
-           L1020 55
-           L1040 125
-           L1065 90
-           L1200 90"
-      />
-    </svg>
-  </div>
-
-  <div className="network-node node-one"></div>
-  <div className="network-node node-two"></div>
-  <div className="network-node node-three"></div>
-  <div className="network-node node-four"></div>
-
-</div>
+      <div className="dashboard sc-animate-in">
+        <div className="medical-background" aria-hidden="true">
+          <div className="medical-grid"></div>
+        </div>
         {/* =====================================
             NAVBAR
         ===================================== */}
 
-        <nav className="navbar">
+        <nav className="navbar" aria-label="Primary navigation">
 
           <div className="brand">
             <div className="brand-icon">
-              🩺
+              <BrandMarkIcon size={18} />
             </div>
 
             <div>
@@ -692,19 +849,21 @@ const loginUser = async () => {
               }
               onClick={() => navigateTo("overview")}
             >
-              🏠 Overview
+              <OverviewIcon />
+              <span>Overview</span>
             </button>
 
 
-         <button
-  className="nav-link"
-  onClick={() => {
-    setScreen("facilities");
-    setMessage("");
-  }}
->
-  🏥 Facilities
-</button>
+            <button
+              className="nav-link"
+              onClick={() => {
+                setScreen("facilities");
+                setMessage("");
+              }}
+            >
+              <FacilityIcon />
+              <span>Facilities</span>
+            </button>
 
 
             <button
@@ -715,7 +874,8 @@ const loginUser = async () => {
               }
               onClick={() => navigateTo("camps")}
             >
-              🩺 Camps
+              <CampIcon />
+              <span>Camps</span>
             </button>
 
 
@@ -727,7 +887,8 @@ const loginUser = async () => {
               }
               onClick={() => navigateTo("reports")}
             >
-              📋 Reports
+              <ReportIcon />
+              <span>Reports</span>
             </button>
 
             <button
@@ -756,8 +917,9 @@ const loginUser = async () => {
                 );
               }}
               title="Notifications"
+              aria-label="Notifications"
             >
-              🔔
+              <BellIcon />
             </button>
 
             {renderAuthNavActions()}
@@ -772,40 +934,66 @@ const loginUser = async () => {
         ===================================== */}
 
         <header
-          className="header"
+          className="header sc-hero"
           id="overview"
         >
 
-          <div>
+          <div className="sc-hero-copy">
 
-            <span className="section-label">
-              COMMUNITY HEALTHCARE PLATFORM
-            </span>
+            <div className="sc-hero-meta-row">
+              <span className="section-label sc-kicker">
+                COMMUNITY HEALTH INFRASTRUCTURE
+              </span>
+              <div className="status">
+                <span className="status-dot"></span>
+                {systemStatus === "offline"
+                  ? "BACKEND OFFLINE"
+                  : systemStatus === "demo"
+                    ? "DEMO MODE"
+                    : systemStatus === "checking"
+                      ? "CONNECTING..."
+                      : "SYSTEM ACTIVE"}
+              </div>
+            </div>
 
-            <h1>
+            <h1 className="sc-display-title">
               Swasthya Connect
             </h1>
 
-            <p>
-              Connecting communities with healthcare
-              facilities, health camps and trusted
-              health information.
+            <p className="sc-hero-lead">
+              Precision community healthcare coordination — connecting residents,
+              health workers, nearby facilities, and clinical guidance in one
+              unified monochrome console.
             </p>
+
+            <div className="sc-hero-actions">
+              <TactileButton
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  setScreen("facilities");
+                  setMessage("");
+                }}
+              >
+                Explore Facilities →
+              </TactileButton>
+              <TactileButton
+                variant="secondary"
+                size="md"
+                onClick={() => {
+                  setScreen("swasthya-ai");
+                  setMessage("");
+                }}
+              >
+                Open Swasthya AI
+              </TactileButton>
+            </div>
 
           </div>
 
 
-          <div className="header-actions">
-
-            <div className="status">
-              <span className="status-dot"></span>
-              {systemStatus === "offline"
-                ? "Backend Offline"
-                : systemStatus === "checking"
-                  ? "Connecting..."
-                  : "System Active"}
-            </div>
-
+          <div className="sc-hero-visual">
+            <AnatomicalHeart3D />
           </div>
 
         </header>
@@ -837,7 +1025,7 @@ const loginUser = async () => {
 
           <div className="card">
             <h3>
-              🏥 Healthcare Facilities
+              <FacilityIcon size={14} /> Healthcare Facilities
             </h3>
 
             <div className="number">
@@ -852,7 +1040,7 @@ const loginUser = async () => {
 
           <div className="card">
             <h3>
-              🩺 Health Camps
+              <CampIcon size={14} /> Health Camps
             </h3>
 
             <div className="number">
@@ -867,7 +1055,7 @@ const loginUser = async () => {
 
           <div className="card">
             <h3>
-              👥 Community Reports
+              <ReportIcon size={14} /> Community Reports
             </h3>
 
             <div className="number">
@@ -882,7 +1070,7 @@ const loginUser = async () => {
 
           <div className="card">
             <h3>
-              📍 Areas Covered
+              <PinIcon size={14} /> Areas Covered
             </h3>
 
             <div className="number">
@@ -897,8 +1085,35 @@ const loginUser = async () => {
         </section>
 
         {dataError && (
-          <div className="message" role="alert">
-            {dataError}
+          <div className="sc-offline-alert" role="alert">
+            <div>
+              <strong>Backend Connection Unavailable</strong>
+              <p>
+                Unable to reach the SwasthyaConnect API ({dataError}). If the backend is on a free-tier host (e.g. Render), it may be waking up from sleep (30–60s) — click Retry Connection. Live metrics are shown as N/A until connected.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+              {import.meta.env?.VITE_DEMO_MODE !== "false" && !isDemoModeEnabled() && (
+                <TactileButton
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setRuntimeDemoMode(true);
+                    loadLiveData();
+                  }}
+                >
+                  Enter Demo Mode
+                </TactileButton>
+              )}
+              <TactileButton
+                variant="secondary"
+                size="sm"
+                onClick={() => loadLiveData()}
+                loading={dataLoading}
+              >
+                Retry Connection
+              </TactileButton>
+            </div>
           </div>
         )}
 
@@ -1147,25 +1362,59 @@ const loginUser = async () => {
 
           <div className="source-list">
 
-            <span>
-              🏥 Find Healthcare
-            </span>
+            <button
+              type="button"
+              className="sc-feature-pill"
+              onClick={() => {
+                setScreen("facilities");
+                setMessage("");
+              }}
+            >
+              <FacilityIcon size={15} />
+              <span>Find Healthcare</span>
+            </button>
 
-            <span>
-              🩺 Discover Health Camps
-            </span>
+            <button
+              type="button"
+              className="sc-feature-pill"
+              onClick={() => navigateTo("camps")}
+            >
+              <CampIcon size={15} />
+              <span>Discover Health Camps</span>
+            </button>
 
-            <span>
-              📋 Submit Health Reports
-            </span>
+            <button
+              type="button"
+              className="sc-feature-pill"
+              onClick={() => navigateTo("reports")}
+            >
+              <ReportIcon size={15} />
+              <span>Submit Health Reports</span>
+            </button>
 
-            <span>
-              📊 Track Community Health
-            </span>
+            <button
+              type="button"
+              className="sc-feature-pill"
+              onClick={() => navigateTo("reports")}
+            >
+              <OverviewIcon size={15} />
+              <span>Track Community Health</span>
+            </button>
 
-            <span>
-              👥 Connect Communities
-            </span>
+            <button
+              type="button"
+              className="sc-feature-pill"
+              onClick={() => {
+                if (userProfile) {
+                  setScreen(getDashboardScreen());
+                } else {
+                  openSignIn();
+                }
+              }}
+            >
+              <UserRoleIcon size={15} />
+              <span>Connect Communities</span>
+            </button>
 
           </div>
 
@@ -1247,7 +1496,7 @@ if (screen === "facilities") {
 
         <div className="brand">
           <div className="brand-icon">
-            🩺
+            <BrandMarkIcon size={18} />
           </div>
 
           <div>
@@ -1261,6 +1510,7 @@ if (screen === "facilities") {
 
           <button
             className="notification-btn"
+            aria-label="Notifications"
             onClick={() => {
               setMessage(
                 userProfile
@@ -1269,7 +1519,7 @@ if (screen === "facilities") {
               );
             }}
           >
-            🔔
+            <BellIcon />
           </button>
 
           {renderAuthNavActions()}
@@ -1284,6 +1534,7 @@ if (screen === "facilities") {
       <header className="facilities-header">
 
         <button
+          type="button"
           className="back-dashboard"
           onClick={() => {
             if (userProfile) {
@@ -1294,11 +1545,8 @@ if (screen === "facilities") {
             }
           }}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="9" rx="1.5" />
-            <rect x="14" y="3" width="7" height="5" rx="1.5" />
-            <rect x="14" y="12" width="7" height="9" rx="1.5" />
-            <rect x="3" y="16" width="7" height="5" rx="1.5" />
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
           <span>Back to Dashboard</span>
         </button>
@@ -1335,12 +1583,14 @@ if (screen === "facilities") {
 
         <div className="facility-search">
 
-          <span>
-            🔎
-          </span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <path d="M21 21l-4.35-4.35" />
+          </svg>
 
           <input
             type="text"
+            className="sc-bare-input"
             placeholder="Search by facility or location..."
             value={facilitySearch}
             onChange={(e) =>
@@ -1403,8 +1653,11 @@ if (screen === "facilities") {
 
           <div className="empty-facilities">
 
-            <div>
-              🔍
+            <div className="sc-empty-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+                <circle cx="11" cy="11" r="8" />
+                <path d="M21 21l-4.35-4.35" />
+              </svg>
             </div>
 
             <h3>
@@ -1431,7 +1684,7 @@ if (screen === "facilities") {
                 <div className="facility-card-top">
 
                   <div className="facility-icon">
-                    🏥
+                    <FacilityIcon size={18} />
                   </div>
 
 
@@ -1454,7 +1707,7 @@ if (screen === "facilities") {
 
 
                 <p className="facility-location">
-                  📍 {facility.location}
+                  {facility.location}
                 </p>
 
 
@@ -1659,141 +1912,143 @@ if (screen === "facilities") {
 
   if (screen === "role") {
     return (
-      <div className="auth-page">
-
-        <div className="auth-card">
-
-          <button
-            className="back-button"
-            onClick={() => setScreen("home")}
-          >
-            ← Back
-          </button>
-
-
-          <div className="auth-icon">
-            🩺
-          </div>
-
-
-          <h1>
-            Welcome to Swasthya Connect
-          </h1>
-
-
-          <p className="auth-subtitle">
-            Choose your role to continue
-          </p>
-
-
-          <button
-            className={
-              role === "worker"
-                ? "role-card selected"
-                : "role-card"
-            }
-            onClick={() => {
-              setRole("worker");
-              setMessage("");
-            }}
-          >
-
-            <div className="role-icon">
-              👨‍⚕️
-            </div>
-
-            <div>
-
-              <h3>
-                Health Worker
-              </h3>
-
-              <p>
-                For authorized BITSync health workers
-              </p>
-
-            </div>
-
-          </button>
-
-
-          <button
-            className={
-              role === "member"
-                ? "role-card selected"
-                : "role-card"
-            }
-            onClick={() => {
-              setRole("member");
-              setMessage("");
-            }}
-          >
-
-            <div className="role-icon">
-              👥
-            </div>
-
-            <div>
-
-              <h3>
-                Community Member
-              </h3>
-
-              <p>
-                For community members
-              </p>
-
-            </div>
-
-          </button>
-
-          <button
-            className={
-              role === "admin"
-                ? "role-card selected"
-                : "role-card"
-            }
-            onClick={() => {
-              setRole("admin");
-              setMessage("");
-            }}
-          >
-
-            <div className="role-icon">
-              🛡️
-            </div>
-
-            <div>
-
-              <h3>
-                Administrator
-              </h3>
-
-              <p>
-                For authorized platform administrators
-              </p>
-
-            </div>
-
-          </button>
-
-
-          {role && (
-            <button
-              className="primary-button"
-              onClick={() => {
-                setMessage("");
-                setEmail("");
-               
-                setScreen("email");
-              }}
-            >
-              Continue →
-            </button>
-          )}
-
+      <div className="auth-page sc-animate-in">
+        <div className="medical-background" aria-hidden="true">
+          <div className="medical-grid"></div>
         </div>
 
+        <div className="auth-card sc-auth-console">
+          <div className="sc-auth-topbar">
+            <TactileButton
+              variant="ghost"
+              size="sm"
+              className="back-button"
+              onClick={() => setScreen("home")}
+            >
+              ← Back
+            </TactileButton>
+            <span className="sc-mono-label">ACCESS GATEWAY // 01</span>
+          </div>
+
+          <div className="sc-gateway-brand">
+            <div className="sc-gateway-emblem">
+              <BrandMarkIcon size={24} />
+            </div>
+            <div>
+              <span className="sc-kicker">SWASTHYACONNECT</span>
+            </div>
+          </div>
+
+          <h1 className="sc-display-title sc-gateway-title">
+            Access Gateway
+          </h1>
+
+          <p className="sc-gateway-subtitle">
+            Select your operational role to authenticate into the community
+            healthcare console.
+          </p>
+
+          <div className="sc-role-list" role="radiogroup" aria-label="Account role">
+            <button
+              type="button"
+              className={
+                role === "worker"
+                  ? "role-card selected"
+                  : "role-card"
+              }
+              aria-pressed={role === "worker"}
+              onClick={() => {
+                setRole("worker");
+                setMessage("");
+              }}
+            >
+              <div className="role-icon">
+                <WorkerRoleIcon />
+              </div>
+              <div className="sc-role-copy">
+                <h3>Health Worker</h3>
+                <p>Authorized BITSync clinical &amp; field personnel</p>
+              </div>
+              <span className="sc-role-check" aria-hidden="true">
+                {role === "worker" ? "SELECTED" : "→"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={
+                role === "member"
+                  ? "role-card selected"
+                  : "role-card"
+              }
+              aria-pressed={role === "member"}
+              onClick={() => {
+                setRole("member");
+                setMessage("");
+              }}
+            >
+              <div className="role-icon">
+                <UserRoleIcon />
+              </div>
+              <div className="sc-role-copy">
+                <h3>Community Member</h3>
+                <p>Personal health records, camps &amp; family profiles</p>
+              </div>
+              <span className="sc-role-check" aria-hidden="true">
+                {role === "member" ? "SELECTED" : "→"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={
+                role === "admin"
+                  ? "role-card selected"
+                  : "role-card"
+              }
+              aria-pressed={role === "admin"}
+              onClick={() => {
+                setRole("admin");
+                setMessage("");
+              }}
+            >
+              <div className="role-icon">
+                <AdminRoleIcon />
+              </div>
+              <div className="sc-role-copy">
+                <h3>Administrator</h3>
+                <p>Platform governance, verification &amp; audit logs</p>
+              </div>
+              <span className="sc-role-check" aria-hidden="true">
+                {role === "admin" ? "SELECTED" : "→"}
+              </span>
+            </button>
+          </div>
+
+          {role && (
+            <div className="sc-gateway-cta">
+              <TactileButton
+                variant="primary"
+                size="lg"
+                className="primary-button"
+                onClick={() => {
+                  setMessage("");
+                  setEmail("");
+                  setPassword("");
+                  setFullName("");
+                  setResetCode("");
+                  setNewPassword("");
+                  setResetRequested(false);
+                  setAuthView("signin");
+                  setShowPassword(false);
+                  setScreen("email");
+                }}
+              >
+                Continue →
+              </TactileButton>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -1809,153 +2064,402 @@ if (screen === "facilities") {
 
 if (screen === "email") {
   return (
-    <div className="auth-page">
+    <div className="auth-page sc-animate-in">
+      <div className="medical-background" aria-hidden="true">
+        <div className="medical-grid"></div>
+      </div>
 
-      <div className="auth-card">
-
-        <button
-          className="back-button"
-          onClick={() => setScreen("role")}
-        >
-          ← Back
-        </button>
-
-
-        <div className="auth-icon">
-          {role === "admin" ? "🛡️" : role === "worker" ? "👨‍⚕️" : "👥"}
+      <div className="auth-card sc-auth-console">
+        <div className="sc-auth-topbar">
+          <TactileButton
+            variant="ghost"
+            size="sm"
+            className="back-button"
+            onClick={() => setScreen("role")}
+          >
+            ← Back
+          </TactileButton>
+          <span className="sc-mono-label">CREDENTIALS // {role.toUpperCase()}</span>
         </div>
 
+        <div className="sc-gateway-brand">
+          <div className="sc-gateway-emblem">
+            {role === "admin" ? <AdminRoleIcon size={22} /> : role === "worker" ? <WorkerRoleIcon size={22} /> : <UserRoleIcon size={22} />}
+          </div>
+          <div>
+            <span className="sc-kicker">SWASTHYACONNECT</span>
+          </div>
+        </div>
 
-        <h1>
+        <h1 className="sc-display-title sc-gateway-title">
           {role === "admin"
-            ? "Administrator Sign In"
+            ? authView === "forgot"
+              ? "Reset Admin Password"
+              : "Administrator Sign In"
             : role === "worker"
-              ? "Health Worker Sign In"
-              : "Community Member Sign In"}
+              ? authView === "register"
+                ? "Health Worker Registration"
+                : authView === "forgot"
+                  ? "Reset Worker Password"
+                  : "Health Worker Sign In"
+              : authView === "register"
+                ? "Create Member Account"
+                : authView === "forgot"
+                  ? "Reset Member Password"
+                  : "Community Member Sign In"}
         </h1>
 
-
-        <p className="auth-subtitle">
-          Sign in to your Swasthya Connect account.
+        <p className="sc-gateway-subtitle">
+          {authView === "register"
+            ? "Create your SwasthyaConnect account with email and password."
+            : authView === "forgot"
+              ? "Verify your email to set or reset your manual login password."
+              : "Sign in with Email & Password or continue with Google."}
         </p>
 
+        <div className="sc-gateway-form">
+          {isDemoModeEnabled() && authView === "signin" && (() => {
+            const cred = DEMO_CREDENTIALS[role] || DEMO_CREDENTIALS.member;
+            return (
+              <div
+                style={{
+                  border: "1px solid #404040",
+                  background: "rgba(255,255,255,0.04)",
+                  borderRadius: "10px",
+                  padding: "12px 14px",
+                  marginBottom: "16px",
+                }}
+              >
+                <div style={{ fontSize: "11px", letterSpacing: "0.08em", color: "#bdbdbd", textTransform: "uppercase", marginBottom: "6px" }}>
+                  Demo Mode Active — {cred.label}
+                </div>
+                <div style={{ fontSize: "12px", color: "#f5f5f5", lineHeight: 1.5, marginBottom: "10px" }}>
+                  Email: <code>{cred.email}</code>
+                  <br />
+                  Password: <code>{cred.password}</code>
+                </div>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="sc-auth-link-btn"
+                    onClick={() => {
+                      setEmail(cred.email);
+                      setPassword(cred.password);
+                      setMessage("Demo credentials filled. Click Sign In to continue.");
+                    }}
+                  >
+                    Fill Demo Credentials
+                  </button>
+                  <button
+                    type="button"
+                    className="sc-auth-link-btn"
+                    onClick={() => {
+                      const demoRes = handleDemoAuthRequest("/login", {
+                        email: cred.email,
+                        password: cred.password,
+                        role: cred.role,
+                      });
+                      if (demoRes.ok && demoRes.data?.sessionToken) {
+                        sessionStorage.setItem("swasthya_session_token", demoRes.data.sessionToken);
+                        const authedUser = demoRes.data.user;
+                        didRestoreSessionRef.current = true;
+                        setUserProfile(authedUser);
+                        setRole(authedUser.role || cred.role);
+                        setEmail(cred.email);
+                        setPassword("");
+                        setMessage("Signed in with Demo Mode!");
+                        loadLiveData({ silent: true });
+                        setScreen(
+                          authedUser.role === "admin"
+                            ? "admin-dashboard"
+                            : authedUser.role === "worker"
+                              ? "worker-dashboard"
+                              : "member-dashboard"
+                        );
+                      }
+                    }}
+                  >
+                    One-Click Demo Sign In →
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
-        {/* EMAIL */}
+          {authView === "register" && role !== "admin" && (
+            <>
+              <label htmlFor="auth-name-input">Full Name</label>
+              <input
+                id="auth-name-input"
+                className="auth-input"
+                type="text"
+                value={fullName}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  setMessage("");
+                }}
+                placeholder="Enter your full name"
+              />
+            </>
+          )}
 
-        <label>
-          Email Address
-        </label>
+          <label htmlFor="auth-email-input">
+            Email Address
+          </label>
 
-        <input
-          className="auth-input"
-          type="email"
-          value={email}
-          onChange={(e) => {
-            setEmail(e.target.value);
-            setMessage("");
-          }}
-          placeholder={
-            role === "worker"
-              ? "name@bitsathy.ac.in"
-              : "name@gmail.com"
-          }
-        />
+          <input
+            id="auth-email-input"
+            className="auth-input"
+            type="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setMessage("");
+            }}
+            placeholder={
+              role === "worker"
+                ? "name@bitsathy.ac.in"
+                : "name@gmail.com"
+            }
+          />
 
+          {role === "worker" && (
+            <p className="email-hint">
+              Health Workers must use their
+              <strong> @bitsathy.ac.in </strong>
+              email address.
+            </p>
+          )}
 
-        {role === "worker" && (
-          <p className="email-hint">
-            Health Workers must use their
-            <strong> @bitsathy.ac.in </strong>
-            email address.
-          </p>
-        )}
+          {role === "member" && (
+            <p className="email-hint">
+              Community Members can use their
+              personal email address.
+            </p>
+          )}
 
+          {authView !== "forgot" && (
+            <>
+              <label htmlFor="auth-password-input">
+                Password
+              </label>
 
-        {role === "member" && (
-          <p className="email-hint">
-            Community Members can use their
-            personal email address.
-          </p>
-        )}
+              <div className="sc-password-field">
+                <input
+                  id="auth-password-input"
+                  className="auth-input"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setMessage("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !loading) {
+                      if (authView === "register") {
+                        registerUser();
+                      } else {
+                        loginUser();
+                      }
+                    }
+                  }}
+                  placeholder={authView === "register" ? "Minimum 6 characters" : "Enter your password"}
+                />
+                <button
+                  type="button"
+                  className="sc-password-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  title={showPassword ? "Hide password" : "Show password"}
+                >
+                  <EyeIcon open={showPassword} />
+                </button>
+              </div>
+            </>
+          )}
 
+          {authView === "forgot" && resetRequested && (
+            <>
+              <label htmlFor="auth-reset-code">Verification Code</label>
+              <input
+                id="auth-reset-code"
+                className="auth-input"
+                type="text"
+                value={resetCode}
+                onChange={(e) => {
+                  setResetCode(e.target.value);
+                  setMessage("");
+                }}
+                placeholder="6-digit verification code"
+              />
 
-        {/* PASSWORD */}
+              <label htmlFor="auth-new-password">New Password</label>
+              <div className="sc-password-field">
+                <input
+                  id="auth-new-password"
+                  className="auth-input"
+                  type={showPassword ? "text" : "password"}
+                  value={newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    setMessage("");
+                  }}
+                  placeholder="Minimum 6 characters"
+                />
+                <button
+                  type="button"
+                  className="sc-password-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  title={showPassword ? "Hide password" : "Show password"}
+                >
+                  <EyeIcon open={showPassword} />
+                </button>
+              </div>
+            </>
+          )}
 
-        <label>
-          Password
-        </label>
-
-        <input
-          className="auth-input"
-          type="password"
-          value={password}
-          onChange={(e) => {
-            setPassword(e.target.value);
-            setMessage("");
-          }}
-          placeholder="Enter your password"
-        />
-
-
-        {/* MESSAGE */}
-
-        {message && (
-          <div className="message">
-            {message}
-          </div>
-        )}
-
-
-        {/* LOGIN BUTTON */}
-
-        <button
-          className="primary-button"
-          onClick={loginUser}
-          disabled={loading}
-        >
-          {loading
-            ? "Signing In..."
-            : "Sign In →"}
-        </button>
-
-        {role !== "admin" && (
-          <>
-            <div className="auth-divider">
-              <span>or</span>
+          {message && (
+            <div className="message" role="alert">
+              <div>{message}</div>
+              {passwordNotSetPrompt && authView === "signin" && (
+                <button
+                  type="button"
+                  className="sc-auth-link-btn"
+                  style={{ marginTop: "8px", display: "inline-block" }}
+                  onClick={() => {
+                    setPasswordNotSetPrompt(false);
+                    setAuthView("forgot");
+                    setResetRequested(false);
+                    setMessage("Request a 6-digit verification code to set a password for your account.");
+                  }}
+                >
+                  Set a Password Now →
+                </button>
+              )}
             </div>
+          )}
 
-            <GoogleSignInButton
-              role={role}
+          {authView === "signin" && (
+            <TactileButton
+              variant="primary"
+              size="lg"
+              className="primary-button"
+              onClick={loginUser}
+              loading={loading}
               disabled={loading}
-              onLoadingChange={(isBusy) => setLoading(isBusy)}
-              onSuccess={(data) => {
-                if (data.sessionToken) {
-                  sessionStorage.setItem("swasthya_session_token", data.sessionToken);
-                }
-                const authedUser = data.user || { email: "", role };
-                didRestoreSessionRef.current = true;
-                setUserProfile(authedUser);
-                setRole(authedUser.role || role);
-                if (authedUser.email) {
-                  setEmail(authedUser.email);
-                }
-                setMessage(data.message || "Google sign-in successful!");
-                loadLiveData({ silent: true });
-                setScreen(
-                  shareLocationToken
-                    ? "phone-location-share"
+            >
+              {loading ? "Signing In..." : "Sign In →"}
+            </TactileButton>
+          )}
+
+          {authView === "register" && role !== "admin" && (
+            <TactileButton
+              variant="primary"
+              size="lg"
+              className="primary-button"
+              onClick={registerUser}
+              loading={loading}
+              disabled={loading}
+            >
+              {loading ? "Creating Account..." : "Create Account →"}
+            </TactileButton>
+          )}
+
+          {authView === "forgot" && (
+            <TactileButton
+              variant="primary"
+              size="lg"
+              className="primary-button"
+              onClick={resetRequested ? confirmPasswordReset : requestPasswordReset}
+              loading={loading}
+              disabled={loading}
+            >
+              {loading
+                ? "Processing..."
+                : resetRequested
+                  ? "Update Password →"
+                  : "Send Verification Code →"}
+            </TactileButton>
+          )}
+
+          <div className="sc-auth-links">
+            {authView === "signin" ? (
+              <>
+                <button
+                  type="button"
+                  className="sc-auth-link-btn"
+                  onClick={() => {
+                    setAuthView("forgot");
+                    setResetRequested(false);
+                    setMessage("");
+                  }}
+                >
+                  Forgot / Set Password?
+                </button>
+                {role !== "admin" && (
+                  <button
+                    type="button"
+                    className="sc-auth-link-btn"
+                    onClick={() => {
+                      setAuthView("register");
+                      setMessage("");
+                    }}
+                  >
+                    Create Account
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                className="sc-auth-link-btn"
+                onClick={() => {
+                  setAuthView("signin");
+                  setResetRequested(false);
+                  setMessage("");
+                }}
+              >
+                ← Back to Sign In
+              </button>
+            )}
+          </div>
+
+          <div className="auth-divider">
+            <span>OR</span>
+          </div>
+
+          <GoogleSignInButton
+            role={role}
+            disabled={loading}
+            onLoadingChange={(isBusy) => setLoading(isBusy)}
+            onSuccess={(data) => {
+              if (data.sessionToken) {
+                sessionStorage.setItem("swasthya_session_token", data.sessionToken);
+              }
+              const authedUser = data.user || { email: "", role };
+              didRestoreSessionRef.current = true;
+              setUserProfile(authedUser);
+              setRole(authedUser.role || role);
+              if (authedUser.email) {
+                setEmail(authedUser.email);
+              }
+              setMessage(data.message || "Google sign-in successful!");
+              loadLiveData({ silent: true });
+              setScreen(
+                shareLocationToken
+                  ? "phone-location-share"
+                  : (authedUser.role || role) === "admin"
+                    ? "admin-dashboard"
                     : (authedUser.role || role) === "worker"
                       ? "worker-dashboard"
                       : "member-dashboard"
-                );
-              }}
-              onError={(errMsg) => setMessage(errMsg)}
-            />
-          </>
-        )}
-
+              );
+            }}
+            onError={(errMsg) => setMessage(errMsg)}
+          />
+        </div>
       </div>
-
     </div>
   );
 }
@@ -1966,15 +2470,38 @@ if (screen === "email") {
 
   if (screen === "admin-dashboard") {
     return (
-      <div className="worker-dashboard">
-        <nav className="worker-navbar">
+      <div className="worker-dashboard sc-animate-in">
+        <nav className="worker-navbar" aria-label="Administrator navigation">
           <div className="worker-brand">
-            <div className="worker-brand-icon">🛡️</div>
+            <div className="worker-brand-icon"><AdminRoleIcon size={18} /></div>
             <div>
               <strong>Swasthya</strong>
-              <span>Admin</span>
+              <span>Admin Console</span>
             </div>
           </div>
+
+          <div className="worker-nav-links">
+            <button type="button" className="worker-nav-active">
+              <OverviewIcon />
+              <span>Admin Console</span>
+            </button>
+            <button type="button" onClick={() => setScreen("facilities")}>
+              <FacilityIcon />
+              <span>Facilities</span>
+            </button>
+            <button
+              type="button"
+              className="nav-link-ai"
+              onClick={() => {
+                setScreen("swasthya-ai");
+                setMessage("");
+              }}
+            >
+              <AiSparkIcon />
+              <span>Swasthya AI</span>
+            </button>
+          </div>
+
           <div className="worker-nav-actions">{renderAuthNavActions()}</div>
         </nav>
 
@@ -1998,19 +2525,19 @@ if (screen === "email") {
 
   if (screen === "worker-dashboard") {
   return (
-    <div className="worker-dashboard">
+    <div className="worker-dashboard sc-animate-in">
 
       {/* TOP NAVBAR */}
-      <nav className="worker-navbar">
+      <nav className="worker-navbar" aria-label="Health Worker navigation">
 
         <div className="worker-brand">
           <div className="worker-brand-icon">
-            🩺
+            <BrandMarkIcon size={18} />
           </div>
 
           <div>
             <strong>Swasthya</strong>
-            <span>Connect</span>
+            <span>Worker</span>
           </div>
         </div>
 
@@ -2018,19 +2545,23 @@ if (screen === "email") {
         <div className="worker-nav-links">
 
           <button className="worker-nav-active">
-            🏠 Overview
+            <OverviewIcon />
+            <span>Overview</span>
           </button>
 
-          <button>
-            🏥 Facilities
+          <button onClick={() => setScreen("facilities")}>
+            <FacilityIcon />
+            <span>Facilities</span>
           </button>
 
-          <button>
-            🩺 Health Camps
+          <button onClick={() => setWorkerView("camps")}>
+            <CampIcon />
+            <span>Health Camps</span>
           </button>
 
-          <button>
-            📋 Reports
+          <button onClick={() => setWorkerView("reports")}>
+            <ReportIcon />
+            <span>Reports</span>
           </button>
 
           <button
@@ -2044,19 +2575,17 @@ if (screen === "email") {
             <span>Swasthya AI</span>
           </button>
 
-          <button>
-            📍 Communities
-          </button>
-
         </div>
 
 
-        <button
+        <TactileButton
+          variant="secondary"
+          size="sm"
           className="worker-logout"
           onClick={signOut}
         >
           Logout →
-        </button>
+        </TactileButton>
 
       </nav>
 
@@ -2087,7 +2616,7 @@ if (screen === "email") {
 
           <div className="worker-status">
             <span></span>
-            {systemStatus === "offline" ? "Backend Offline" : "System Active"}
+            {systemStatus === "offline" ? "Backend Offline" : systemStatus === "demo" ? "Demo Mode Active" : "System Active"}
           </div>
 
         </section>
@@ -2198,7 +2727,7 @@ if (screen === "email") {
           <div className="worker-stat-card">
 
             <div className="worker-stat-icon">
-              🏥
+              <FacilityIcon size={18} />
             </div>
 
             <div>
@@ -2213,7 +2742,7 @@ if (screen === "email") {
           <div className="worker-stat-card">
 
             <div className="worker-stat-icon">
-              🩺
+              <CampIcon size={18} />
             </div>
 
             <div>
@@ -2228,7 +2757,7 @@ if (screen === "email") {
           <div className="worker-stat-card">
 
             <div className="worker-stat-icon">
-              📋
+              <ReportIcon size={18} />
             </div>
 
             <div>
@@ -2243,7 +2772,7 @@ if (screen === "email") {
           <div className="worker-stat-card">
 
             <div className="worker-stat-icon">
-              📍
+              <PinIcon size={18} />
             </div>
 
             <div>
@@ -2296,7 +2825,7 @@ if (screen === "email") {
             ) : (
               reports.slice(0, 6).map((rep) => (
                 <div className="worker-report" key={rep.id}>
-                  <div className="report-icon">📋</div>
+                  <div className="report-icon"><ReportIcon size={16} /></div>
                   <div className="report-info">
                     <strong>{rep.title}</strong>
                     <span>
@@ -2400,8 +2929,8 @@ if (screen === "email") {
                     </div>
                     <div className="camp-info" style={{ flex: 1 }}>
                       <strong>{camp.title}</strong>
-                      <span>
-                        📍 {camp.location} · {camp.time}
+                      <span className="sc-camp-loc">
+                        <PinIcon size={13} /> {camp.location} · {camp.time}
                       </span>
                     </div>
                     <button
@@ -2450,7 +2979,7 @@ if (screen === "email") {
                 )
               }
             >
-              <span>🏥</span>
+              <span><FacilityIcon size={16} /></span>
               Add Facility
             </button>
 
@@ -2461,17 +2990,17 @@ if (screen === "email") {
                 )
               }
             >
-              <span>🩺</span>
+              <span><CampIcon size={16} /></span>
               Create Health Camp
             </button>
 
             <button onClick={() => setScreen("facilities")}>
-              <span>🏥</span>
+              <span><FacilityIcon size={16} /></span>
               Manage Facilities
             </button>
 
             <button onClick={() => loadLiveData()}>
-              <span>🔄</span>
+              <span><OverviewIcon size={16} /></span>
               Refresh Live Data
             </button>
 
@@ -2723,7 +3252,7 @@ if (screen === "email") {
 
  if (screen === "member-dashboard") {
   return (
-    <div className="member-dashboard">
+    <div className="member-dashboard sc-animate-in">
       {(networkBanner || !isOnline || waitingSw) && (
         <div className={`offline-status-strip ${!isOnline ? "is-offline" : ""}`} role="status">
           <span>
@@ -2733,13 +3262,14 @@ if (screen === "email") {
                 : "New SwasthyaConnect version ready.")}
           </span>
           {waitingSw && (
-            <button
-              type="button"
+            <TactileButton
+              variant="primary"
+              size="sm"
               className="community-btn-primary"
               onClick={() => applyServiceWorkerUpdate(waitingSw)}
             >
               Update App
-            </button>
+            </TactileButton>
           )}
         </div>
       )}
@@ -2748,17 +3278,17 @@ if (screen === "email") {
           NAVBAR
       ========================= */}
 
-      <nav className="member-navbar">
+      <nav className="member-navbar" aria-label="Member navigation">
 
         <div className="member-brand">
 
           <div className="member-brand-icon">
-            🩺
+            <BrandMarkIcon size={18} />
           </div>
 
           <div>
             <strong>Swasthya</strong>
-            <span>Connect</span>
+            <span>Member</span>
           </div>
 
         </div>
@@ -2766,8 +3296,9 @@ if (screen === "email") {
 
         <div className="member-nav-links">
 
-          <button className="member-nav-active">
-            🏠 Home
+          <button className="member-nav-active" onClick={() => setMemberView("overview")}>
+            <OverviewIcon />
+            <span>Home</span>
           </button>
 
           <button
@@ -2775,31 +3306,26 @@ if (screen === "email") {
               setScreen("facilities")
             }
           >
-            🏥 Healthcare
+            <FacilityIcon />
+            <span>Facilities</span>
           </button>
 
           <button
             onClick={() =>
-              setMessage("Health Camps will be available soon.")
+              setMemberView("camps")
             }
           >
-            🩺 Health Camps
+            <CampIcon />
+            <span>Health Camps</span>
           </button>
 
           <button
             onClick={() =>
-              setMessage("Your health records will appear here.")
+              setMemberView("timeline")
             }
           >
-            ❤️ My Health
-          </button>
-
-          <button
-            onClick={() =>
-              setMessage("Your submitted reports will appear here.")
-            }
-          >
-            📋 My Reports
+            <ReportIcon />
+            <span>My Health</span>
           </button>
 
           <button
@@ -2822,16 +3348,20 @@ if (screen === "email") {
             className="member-notification"
             onClick={() => setShowNotifications((prev) => !prev)}
             title="Notifications"
+            aria-label="Notifications"
           >
-            🔔 {unreadCount > 0 ? `(${unreadCount})` : ""}
+            <BellIcon />
+            {unreadCount > 0 && <span className="sc-notif-count">{unreadCount}</span>}
           </button>
 
-          <button
+          <TactileButton
+            variant="secondary"
+            size="sm"
             className="member-logout"
             onClick={signOut}
           >
             Logout →
-          </button>
+          </TactileButton>
 
         </div>
 
@@ -2902,7 +3432,7 @@ if (screen === "email") {
 
           <div className="member-status">
             <span></span>
-            {systemStatus === "offline" ? "Backend Offline" : "Account Active"}
+            {systemStatus === "offline" ? "Backend Offline" : systemStatus === "demo" ? "Demo Mode Active" : "Account Active"}
           </div>
 
         </section>
@@ -2992,7 +3522,7 @@ if (screen === "email") {
           <div className="member-stat-card">
 
             <div className="member-stat-icon">
-              🏥
+              <FacilityIcon size={18} />
             </div>
 
             <div>
@@ -3013,7 +3543,7 @@ if (screen === "email") {
           <div className="member-stat-card">
 
             <div className="member-stat-icon">
-              🩺
+              <CampIcon size={18} />
             </div>
 
             <div>
@@ -3034,7 +3564,7 @@ if (screen === "email") {
           <div className="member-stat-card">
 
             <div className="member-stat-icon">
-              📋
+              <ReportIcon size={18} />
             </div>
 
             <div>
@@ -3055,7 +3585,7 @@ if (screen === "email") {
           <div className="member-stat-card">
 
             <div className="member-stat-icon">
-              ❤️
+              <HeartPulseIcon size={18} />
             </div>
 
             <div>
@@ -3730,7 +4260,7 @@ if (screen === "email") {
               }
             >
 
-              <span>🩺</span>
+              <span><CampIcon size={18} /></span>
 
               <strong>
                 Health Camps
@@ -3751,7 +4281,7 @@ if (screen === "email") {
               }
             >
 
-              <span>❤️</span>
+              <span><HeartPulseIcon size={18} /></span>
 
               <strong>
                 My Health
@@ -3772,7 +4302,7 @@ if (screen === "email") {
               }
             >
 
-              <span>📋</span>
+              <span><ReportIcon size={18} /></span>
 
               <strong>
                 My Reports

@@ -12,20 +12,20 @@ import {
 } from "../services/locationBridgeService.js";
 import { createSessionToken } from "../services/sessionService.js";
 
-test("Location bridge creates high-entropy session, pairs phone, transfers once, and prevents replay", () => {
-  resetPairingSessionsForTests();
+test("Location bridge creates high-entropy session, pairs phone, transfers once, and prevents replay", async () => {
+  await resetPairingSessionsForTests();
 
-  const created = createPairingSession("user-1");
+  const created = await createPairingSession("user-1");
   assert.ok(created.token.length >= 32);
   assert.equal(created.ttlSeconds, 120);
 
-  const initStatus = pollPairingStatus(created.token, "user-1");
+  const initStatus = await pollPairingStatus(created.token, "user-1");
   assert.equal(initStatus.status, "waiting");
 
-  const conn = markPhoneConnected(created.token, "user-1");
+  const conn = await markPhoneConnected(created.token, "user-1");
   assert.equal(conn.status, "connected");
 
-  const sub = submitPhoneLocation(created.token, "user-1", {
+  const sub = await submitPhoneLocation(created.token, "user-1", {
     lat: 11.0168,
     lng: 76.9558,
     accuracy: 18,
@@ -34,13 +34,13 @@ test("Location bridge creates high-entropy session, pairs phone, transfers once,
   assert.equal(sub.status, "received");
 
   // Replay submission rejected
-  assert.throws(
+  await assert.rejects(
     () => submitPhoneLocation(created.token, "user-1", { lat: 11, lng: 77 }),
     (e) => e instanceof LocationBridgeError && e.statusCode === 409 && e.code === "PAIRING_ALREADY_USED"
   );
 
   // Laptop retrieves once
-  const received = pollPairingStatus(created.token, "user-1");
+  const received = await pollPairingStatus(created.token, "user-1");
   assert.equal(received.status, "received");
   assert.equal(received.location.lat, 11.0168);
   assert.equal(received.location.lng, 76.9558);
@@ -48,40 +48,40 @@ test("Location bridge creates high-entropy session, pairs phone, transfers once,
   assert.equal(received.location.source, "Paired phone GPS");
 
   // Second poll fails because token was invalidated on retrieval
-  assert.throws(
+  await assert.rejects(
     () => pollPairingStatus(created.token, "user-1"),
     (e) => e instanceof LocationBridgeError && e.statusCode === 404 && e.code === "PAIRING_NOT_FOUND"
   );
 });
 
 test("Location bridge rejects invalid token, expired token, wrong account, and supports cancellation", async () => {
-  resetPairingSessionsForTests();
+  await resetPairingSessionsForTests();
 
   // Invalid token
-  assert.throws(
+  await assert.rejects(
     () => pollPairingStatus("short", "user-1"),
     (e) => e instanceof LocationBridgeError && e.statusCode === 400
   );
 
   // Wrong account
-  const created = createPairingSession("user-1");
-  assert.throws(
+  const created = await createPairingSession("user-1");
+  await assert.rejects(
     () => markPhoneConnected(created.token, "attacker-user-2"),
     (e) => e instanceof LocationBridgeError && e.statusCode === 403 && e.code === "PAIRING_ACCOUNT_MISMATCH"
   );
 
   // Cancellation invalidates token
-  const cancelled = cancelPairingSession(created.token, "user-1");
+  const cancelled = await cancelPairingSession(created.token, "user-1");
   assert.equal(cancelled.cancelled, true);
-  assert.throws(
+  await assert.rejects(
     () => pollPairingStatus(created.token, "user-1"),
     (e) => e instanceof LocationBridgeError && e.statusCode === 404
   );
 
   // Expired token
-  const shortLived = createPairingSession("user-1", { ttlMs: 20 });
+  const shortLived = await createPairingSession("user-1", { ttlMs: 20 });
   await new Promise((r) => setTimeout(r, 40));
-  assert.throws(
+  await assert.rejects(
     () => pollPairingStatus(shortLived.token, "user-1"),
     (e) => e instanceof LocationBridgeError && e.statusCode === 404
   );
@@ -107,11 +107,19 @@ test("Express /api/location-bridge endpoints work end-to-end with local OSM near
 
   const serverProc = spawn(process.execPath, ["server.js"], {
     cwd: serverDir,
-    env: { ...process.env, PORT: String(testPort), SESSION_SECRET: "test-bridge-secret" },
+    env: {
+      ...process.env,
+      PORT: String(testPort),
+      SESSION_SECRET: "test-bridge-secret",
+      MONGODB_TEST_SEED_USERS: JSON.stringify([
+        { id: "bridge-user-1", name: "Bridge User 1", email: "bridge@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+        { id: "bridge-user-2", name: "Bridge User 2", email: "other@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+      ]),
+    },
     stdio: "ignore",
   });
 
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     try {
       const probe = await fetch(`http://localhost:${testPort}/`);
       if (probe.ok) break;

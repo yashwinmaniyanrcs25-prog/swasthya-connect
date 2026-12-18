@@ -6,6 +6,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "create:admin": "node scripts/createAdmin.mjs",
+    "migrate:json": "node scripts/migrateJsonToMongo.mjs",
     "update:osm-healthcare": "node scripts/updateOsmHealthcare.mjs"
   },
   "dependencies": {
@@ -15,6 +16,7 @@
     "express": "^5.2.1",
     "google-auth-library": "^11.4.0",
     "groq-sdk": "^1.6.0",
+    "mongodb": "^7.10.0",
     "osm-pbf-parser": "^2.3.0",
     "resend": "^6.19.0",
     "through2": "^5.0.13"

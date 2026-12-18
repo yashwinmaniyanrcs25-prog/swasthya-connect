@@ -3,13 +3,15 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+import { findUserById, listUsers, updateUserById } from "../services/userRepository.js";
 import {
-  createNotification,
-  DATA_FILES,
-  readCollection,
-  withCollectionLock,
-  writeCollection,
-} from "../services/dataStore.js";
+  COLLECTIONS,
+  createNotificationRecord,
+  findDocumentById,
+  insertDocument,
+  listDocuments,
+  updateDocumentById,
+} from "../services/mongoRepository.js";
 
 const router = express.Router();
 
@@ -32,22 +34,18 @@ const CAMPAIGN_CATEGORIES = new Set([
   "Community Health Camps",
 ]);
 
-function recordAdminAudit({ adminId, actionType, targetType, targetId, description }) {
-  return withCollectionLock(DATA_FILES.adminAuditLogs, () => {
-    const logs = readCollection(DATA_FILES.adminAuditLogs);
-    const entry = {
-      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      adminId,
-      actionType,
-      targetType,
-      targetId: String(targetId),
-      description,
-      createdAt: new Date().toISOString(),
-    };
-    logs.unshift(entry);
-    writeCollection(DATA_FILES.adminAuditLogs, logs.slice(0, 500));
-    return entry;
-  });
+async function recordAdminAudit({ adminId, actionType, targetType, targetId, description }) {
+  const entry = {
+    id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    adminId,
+    actionType,
+    targetType,
+    targetId: String(targetId),
+    description,
+    createdAt: new Date().toISOString(),
+  };
+  await insertDocument(COLLECTIONS.adminAuditLogs, entry);
+  return entry;
 }
 
 function sanitizeUser(u) {
@@ -66,7 +64,9 @@ function sanitizeUser(u) {
   };
 }
 
-function loadArticles() {
+async function loadArticles() {
+  const dbArticles = await listDocuments(COLLECTIONS.healthEducation, {}, { sort: { lastReviewed: -1 } });
+  if (dbArticles.length > 0) return dbArticles;
   if (!fs.existsSync(EDUCATION_FILE)) return [];
   try {
     const parsed = JSON.parse(fs.readFileSync(EDUCATION_FILE, "utf8"));
@@ -96,16 +96,27 @@ function isValidDateOnly(str) {
 // ADMIN OVERVIEW & ANALYTICS
 // ==========================================
 
-router.get("/admin/overview", requireAuth, requireRole("admin"), (req, res) => {
+router.get("/admin/overview", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    const users = readCollection(DATA_FILES.users);
-    const facilities = readCollection(DATA_FILES.facilities);
-    const appointments = readCollection(DATA_FILES.appointments);
-    const camps = readCollection(DATA_FILES.camps);
-    const feedback = readCollection(DATA_FILES.feedbackComplaints);
-    const articles = loadArticles();
-    const campaigns = readCollection(DATA_FILES.awarenessCampaigns);
-    const campaignRegs = readCollection(DATA_FILES.campaignRegistrations);
+    const [
+      users,
+      facilities,
+      appointments,
+      camps,
+      feedback,
+      articles,
+      campaigns,
+      campaignRegs,
+    ] = await Promise.all([
+      listUsers(),
+      listDocuments(COLLECTIONS.facilities),
+      listDocuments(COLLECTIONS.appointments),
+      listDocuments(COLLECTIONS.camps),
+      listDocuments(COLLECTIONS.feedbackComplaints),
+      loadArticles(),
+      listDocuments(COLLECTIONS.awarenessCampaigns),
+      listDocuments(COLLECTIONS.campaignRegistrations),
+    ]);
 
     const members = users.filter((u) => u.role === "member");
     const workers = users.filter((u) => u.role === "worker");
@@ -183,9 +194,9 @@ router.get("/admin/overview", requireAuth, requireRole("admin"), (req, res) => {
 // ADMIN USER & WORKER MANAGEMENT
 // ==========================================
 
-router.get("/admin/users", requireAuth, requireRole("admin"), (req, res) => {
+router.get("/admin/users", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    let users = readCollection(DATA_FILES.users).map(sanitizeUser);
+    let users = (await listUsers()).map(sanitizeUser);
     const roleFilter = (req.query.role || "").toString().trim().toLowerCase();
     const statusFilter = (req.query.status || "").toString().trim().toLowerCase();
     const approvalFilter = (req.query.approvalStatus || "").toString().trim().toLowerCase();
@@ -229,25 +240,22 @@ router.patch("/admin/users/:id/status", requireAuth, requireRole("admin"), async
       });
     }
 
-    const result = await withCollectionLock(DATA_FILES.users, () => {
-      const users = readCollection(DATA_FILES.users);
-      const idx = users.findIndex((u) => String(u.id) === String(req.params.id));
-      if (idx === -1) return { errorStatus: 404, errorMessage: "User account not found." };
-      if (users[idx].role === "admin") {
-        return {
-          errorStatus: 403,
-          errorMessage: "Cannot modify another administrator's account status.",
-        };
-      }
-
-      users[idx] = {
-        ...users[idx],
+    const existing = await findUserById(req.params.id);
+    let result;
+    if (!existing) {
+      result = { errorStatus: 404, errorMessage: "User account not found." };
+    } else if (existing.role === "admin") {
+      result = {
+        errorStatus: 403,
+        errorMessage: "Cannot modify another administrator's account status.",
+      };
+    } else {
+      const updated = await updateUserById(existing.id, {
         accountStatus,
         updatedAt: new Date().toISOString(),
-      };
-      writeCollection(DATA_FILES.users, users);
-      return { user: sanitizeUser(users[idx]) };
-    });
+      });
+      result = { user: sanitizeUser(updated || { ...existing, accountStatus }) };
+    }
 
     if (result.errorStatus) {
       return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
@@ -294,31 +302,29 @@ router.patch(
       }
 
       const nowIso = new Date().toISOString();
-      const result = await withCollectionLock(DATA_FILES.users, () => {
-        const users = readCollection(DATA_FILES.users);
-        const idx = users.findIndex((u) => String(u.id) === String(req.params.id));
-        if (idx === -1) return { errorStatus: 404, errorMessage: "Worker account not found." };
-        if (users[idx].role !== "worker") {
-          return { errorStatus: 400, errorMessage: "Selected user is not a Health Worker." };
-        }
-
-        users[idx] = {
-          ...users[idx],
+      const existing = await findUserById(req.params.id);
+      let result;
+      if (!existing) {
+        result = { errorStatus: 404, errorMessage: "Worker account not found." };
+      } else if (existing.role !== "worker") {
+        result = { errorStatus: 400, errorMessage: "Selected user is not a Health Worker." };
+      } else {
+        const patch = {
           approvalStatus,
           reviewedBy: req.user.uid,
           reviewedAt: nowIso,
           rejectionReason: approvalStatus === "rejected" ? trimmedReason : "",
           updatedAt: nowIso,
         };
-        writeCollection(DATA_FILES.users, users);
-        return { user: sanitizeUser(users[idx]) };
-      });
+        const updated = await updateUserById(existing.id, patch);
+        result = { user: sanitizeUser(updated || { ...existing, ...patch }) };
+      }
 
       if (result.errorStatus) {
         return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
       }
 
-      createNotification({
+      await createNotificationRecord({
         title: `Health Worker Application ${approvalStatus === "approved" ? "Approved" : "Rejected"}`,
         message:
           approvalStatus === "approved"
@@ -352,9 +358,9 @@ router.patch(
 // ADMIN FACILITY VERIFICATION
 // ==========================================
 
-router.get("/admin/facilities", requireAuth, requireRole("admin"), (req, res) => {
+router.get("/admin/facilities", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    let facilities = readCollection(DATA_FILES.facilities);
+    let facilities = await listDocuments(COLLECTIONS.facilities, {}, { sort: { createdAt: -1 } });
     const vFilter = (req.query.verificationStatus || "").toString().trim().toLowerCase();
     const search = (req.query.search || "").toString().trim().toLowerCase();
 
@@ -399,12 +405,11 @@ router.patch("/admin/facilities/:id/verify", requireAuth, requireRole("admin"), 
     }
 
     const nowIso = new Date().toISOString();
-    const result = await withCollectionLock(DATA_FILES.facilities, () => {
-      const facilities = readCollection(DATA_FILES.facilities);
-      const idx = facilities.findIndex((f) => String(f.id) === String(req.params.id));
-      if (idx === -1) return { errorStatus: 404, errorMessage: "Facility not found." };
-
-      const current = facilities[idx];
+    const current = await findDocumentById(COLLECTIONS.facilities, req.params.id);
+    let result;
+    if (!current) {
+      result = { errorStatus: 404, errorMessage: "Facility not found." };
+    } else {
       const nextStatus = verificationStatus || current.verificationStatus || "pending";
       const nextActive = typeof isActive === "boolean" ? isActive : current.isActive !== false;
 
@@ -416,17 +421,16 @@ router.patch("/admin/facilities/:id/verify", requireAuth, requireRole("admin"), 
         reviewedAt: nowIso,
       };
 
-      facilities[idx] = {
-        ...current,
+      const patch = {
         verificationStatus: nextStatus,
         isActive: nextActive,
         rejectionReason: nextStatus === "rejected" ? trimmedReason : "",
         verificationHistory: [...(current.verificationHistory || []), historyEntry],
         updatedAt: nowIso,
       };
-      writeCollection(DATA_FILES.facilities, facilities);
-      return { facility: facilities[idx] };
-    });
+      const updated = await updateDocumentById(COLLECTIONS.facilities, current.id, patch);
+      result = { facility: updated || { ...current, ...patch } };
+    }
 
     if (result.errorStatus) {
       return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
@@ -454,9 +458,9 @@ router.patch("/admin/facilities/:id/verify", requireAuth, requireRole("admin"), 
 // ADMIN HEALTH EDUCATION CONTENT MANAGEMENT
 // ==========================================
 
-router.get("/admin/education", requireAuth, requireRole("admin"), (req, res) => {
+router.get("/admin/education", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    const articles = loadArticles().map((a) => ({
+    const articles = (await loadArticles()).map((a) => ({
       ...a,
       status: a.status || "published",
     }));
@@ -503,52 +507,47 @@ router.post("/admin/education", requireAuth, requireRole("admin"), async (req, r
       });
     }
 
-    const result = await withCollectionLock(EDUCATION_FILE, () => {
-      const articles = loadArticles();
-      const nowDate = new Date().toISOString().slice(0, 10);
-      const hasTa = Boolean(ta?.title?.trim() && Array.isArray(ta?.content) && ta.content.length > 0);
+    const nowDate = new Date().toISOString().slice(0, 10);
+    const hasTa = Boolean(ta?.title?.trim() && Array.isArray(ta?.content) && ta.content.length > 0);
 
-      const newArticle = {
-        id: `edu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        category: category.trim(),
-        featured: Boolean(featured),
-        status,
-        sourceOrganization: sourceOrganization.trim(),
-        referenceLinks: validRefs.map((r) => ({ label: r.label.trim(), url: r.url.trim() })),
-        lastReviewed: nowDate,
-        publishedBy: status === "published" ? req.user.uid : null,
-        translations: {
-          en: {
-            available: true,
-            reviewed: status === "published" || Boolean(en.reviewed),
-            readingTimeMinutes: Number(en.readingTimeMinutes) || 3,
-            title: en.title.trim(),
-            shortDescription: (en.shortDescription || "").trim(),
-            content: en.content.map((p) => String(p).trim()).filter(Boolean),
-            keyTakeaways: Array.isArray(en.keyTakeaways)
-              ? en.keyTakeaways.map((k) => String(k).trim()).filter(Boolean)
-              : [],
-          },
-          ta: hasTa
-            ? {
-                available: true,
-                reviewed: Boolean(ta.reviewed),
-                readingTimeMinutes: Number(ta.readingTimeMinutes) || 3,
-                title: ta.title.trim(),
-                shortDescription: (ta.shortDescription || "").trim(),
-                content: ta.content.map((p) => String(p).trim()).filter(Boolean),
-                keyTakeaways: Array.isArray(ta.keyTakeaways)
-                  ? ta.keyTakeaways.map((k) => String(k).trim()).filter(Boolean)
-                  : [],
-              }
-            : { available: false, reviewed: false },
+    const newArticle = {
+      id: `edu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      category: category.trim(),
+      featured: Boolean(featured),
+      status,
+      sourceOrganization: sourceOrganization.trim(),
+      referenceLinks: validRefs.map((r) => ({ label: r.label.trim(), url: r.url.trim() })),
+      lastReviewed: nowDate,
+      publishedBy: status === "published" ? req.user.uid : null,
+      translations: {
+        en: {
+          available: true,
+          reviewed: status === "published" || Boolean(en.reviewed),
+          readingTimeMinutes: Number(en.readingTimeMinutes) || 3,
+          title: en.title.trim(),
+          shortDescription: (en.shortDescription || "").trim(),
+          content: en.content.map((p) => String(p).trim()).filter(Boolean),
+          keyTakeaways: Array.isArray(en.keyTakeaways)
+            ? en.keyTakeaways.map((k) => String(k).trim()).filter(Boolean)
+            : [],
         },
-      };
-
-      articles.unshift(newArticle);
-      writeCollection(EDUCATION_FILE, articles);
-      return newArticle;
-    });
+        ta: hasTa
+          ? {
+              available: true,
+              reviewed: Boolean(ta.reviewed),
+              readingTimeMinutes: Number(ta.readingTimeMinutes) || 3,
+              title: ta.title.trim(),
+              shortDescription: (ta.shortDescription || "").trim(),
+              content: ta.content.map((p) => String(p).trim()).filter(Boolean),
+              keyTakeaways: Array.isArray(ta.keyTakeaways)
+                ? ta.keyTakeaways.map((k) => String(k).trim()).filter(Boolean)
+                : [],
+            }
+          : { available: false, reviewed: false },
+      },
+    };
+    await insertDocument(COLLECTIONS.healthEducation, newArticle);
+    const result = newArticle;
 
     await recordAdminAudit({
       adminId: req.user.uid,
@@ -575,12 +574,11 @@ router.patch("/admin/education/:id", requireAuth, requireRole("admin"), async (r
       return res.status(400).json({ success: false, message: "Invalid article status." });
     }
 
-    const result = await withCollectionLock(EDUCATION_FILE, () => {
-      const articles = loadArticles();
-      const idx = articles.findIndex((a) => String(a.id) === String(req.params.id));
-      if (idx === -1) return { errorStatus: 404, errorMessage: "Article not found." };
-
-      const current = articles[idx];
+    const current = await findDocumentById(COLLECTIONS.healthEducation, req.params.id);
+    let result;
+    if (!current) {
+      result = { errorStatus: 404, errorMessage: "Article not found." };
+    } else {
       const nextStatus = status || current.status || "published";
       const nextEn = en
         ? { ...current.translations?.en, ...en }
@@ -590,25 +588,24 @@ router.patch("/admin/education/:id", requireAuth, requireRole("admin"), async (r
         : current.translations?.ta;
 
       if (nextStatus === "published" && (!nextEn?.title?.trim() || !nextEn?.content?.length)) {
-        return {
+        result = {
           errorStatus: 400,
           errorMessage: "Cannot publish an article without reviewed English title and content.",
         };
+      } else {
+        const patch = {
+          ...(category ? { category: category.trim() } : {}),
+          ...(sourceOrganization ? { sourceOrganization: sourceOrganization.trim() } : {}),
+          ...(typeof featured === "boolean" ? { featured } : {}),
+          status: nextStatus,
+          lastReviewed: new Date().toISOString().slice(0, 10),
+          publishedBy: nextStatus === "published" ? req.user.uid : current.publishedBy || null,
+          translations: { en: nextEn, ta: nextTa },
+        };
+        const updated = await updateDocumentById(COLLECTIONS.healthEducation, current.id, patch);
+        result = { article: updated || { ...current, ...patch } };
       }
-
-      articles[idx] = {
-        ...current,
-        ...(category ? { category: category.trim() } : {}),
-        ...(sourceOrganization ? { sourceOrganization: sourceOrganization.trim() } : {}),
-        ...(typeof featured === "boolean" ? { featured } : {}),
-        status: nextStatus,
-        lastReviewed: new Date().toISOString().slice(0, 10),
-        publishedBy: nextStatus === "published" ? req.user.uid : current.publishedBy || null,
-        translations: { en: nextEn, ta: nextTa },
-      };
-      writeCollection(EDUCATION_FILE, articles);
-      return { article: articles[idx] };
-    });
+    }
 
     if (result.errorStatus) {
       return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
@@ -636,10 +633,10 @@ router.patch("/admin/education/:id", requireAuth, requireRole("admin"), async (r
 // ADMIN AUDIT LOGS
 // ==========================================
 
-router.get("/admin/audit-logs", requireAuth, requireRole("admin"), (req, res) => {
+router.get("/admin/audit-logs", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    const logs = readCollection(DATA_FILES.adminAuditLogs);
-    return res.json({ success: true, logs: logs.slice(0, 100), total: logs.length });
+    const logs = await listDocuments(COLLECTIONS.adminAuditLogs, {}, { sort: { createdAt: -1 }, limit: 100 });
+    return res.json({ success: true, logs, total: logs.length });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to load audit logs." });
   }
@@ -649,10 +646,12 @@ router.get("/admin/audit-logs", requireAuth, requireRole("admin"), (req, res) =>
 // COMMUNITY HEALTH AWARENESS CAMPAIGNS
 // ==========================================
 
-router.get("/admin/campaigns", requireAuth, requireRole("admin"), (req, res) => {
+router.get("/admin/campaigns", requireAuth, requireRole("admin"), async (req, res) => {
   try {
-    const campaigns = readCollection(DATA_FILES.awarenessCampaigns);
-    const regs = readCollection(DATA_FILES.campaignRegistrations);
+    const [campaigns, regs] = await Promise.all([
+      listDocuments(COLLECTIONS.awarenessCampaigns, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.campaignRegistrations),
+    ]);
     const enriched = campaigns.map((c) => ({
       ...c,
       registeredCount: regs.filter(
@@ -733,35 +732,30 @@ router.post("/admin/campaigns", requireAuth, requireRole("admin"), async (req, r
     }
 
     const nowIso = new Date().toISOString();
-    const newCampaign = await withCollectionLock(DATA_FILES.awarenessCampaigns, () => {
-      const campaigns = readCollection(DATA_FILES.awarenessCampaigns);
-      const item = {
-        id: `campg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        objectives: (objectives || "").trim(),
-        startDate: startDate.trim(),
-        endDate: endDate.trim(),
-        venue: venue.trim(),
-        address: address.trim(),
-        coordinates: coords,
-        organizer: organizer.trim(),
-        contactInfo: (contactInfo || "").trim(),
-        targetAudience: (targetAudience || "Community Members").trim(),
-        language: (language || "English / Tamil").trim(),
-        registrationRequired: Boolean(registrationRequired),
-        capacity: parsedCap,
-        assignedWorkerId: assignedWorkerId ? String(assignedWorkerId) : null,
-        status,
-        createdBy: req.user.uid,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      campaigns.unshift(item);
-      writeCollection(DATA_FILES.awarenessCampaigns, campaigns);
-      return item;
-    });
+    const newCampaign = {
+      id: `campg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: title.trim(),
+      description: description.trim(),
+      category,
+      objectives: (objectives || "").trim(),
+      startDate: startDate.trim(),
+      endDate: endDate.trim(),
+      venue: venue.trim(),
+      address: address.trim(),
+      coordinates: coords,
+      organizer: organizer.trim(),
+      contactInfo: (contactInfo || "").trim(),
+      targetAudience: (targetAudience || "Community Members").trim(),
+      language: (language || "English / Tamil").trim(),
+      registrationRequired: Boolean(registrationRequired),
+      capacity: parsedCap,
+      assignedWorkerId: assignedWorkerId ? String(assignedWorkerId) : null,
+      status,
+      createdBy: req.user.uid,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    await insertDocument(COLLECTIONS.awarenessCampaigns, newCampaign);
 
     await recordAdminAudit({
       adminId: req.user.uid,
@@ -790,47 +784,46 @@ router.patch("/admin/campaigns/:id", requireAuth, requireRole("admin"), async (r
       return res.status(400).json({ success: false, message: "Invalid campaign status." });
     }
 
-    const result = await withCollectionLock(DATA_FILES.awarenessCampaigns, () => {
-      const campaigns = readCollection(DATA_FILES.awarenessCampaigns);
-      const idx = campaigns.findIndex((c) => String(c.id) === String(req.params.id));
-      if (idx === -1) return { errorStatus: 404, errorMessage: "Campaign not found." };
-
-      const current = campaigns[idx];
+    const current = await findDocumentById(COLLECTIONS.awarenessCampaigns, req.params.id);
+    let result;
+    if (!current) {
+      result = { errorStatus: 404, errorMessage: "Campaign not found." };
+    } else {
       const nextStart = startDate ? startDate.trim() : current.startDate;
       const nextEnd = endDate ? endDate.trim() : current.endDate;
       if (!isValidDateOnly(nextStart) || !isValidDateOnly(nextEnd) || nextStart > nextEnd) {
-        return { errorStatus: 400, errorMessage: "Invalid campaign date range." };
+        result = { errorStatus: 400, errorMessage: "Invalid campaign date range." };
+      } else {
+        const patch = {
+          ...(title ? { title: title.trim() } : {}),
+          ...(venue ? { venue: venue.trim() } : {}),
+          ...(address ? { address: address.trim() } : {}),
+          ...(status ? { status } : {}),
+          ...(capacity !== undefined ? { capacity: capacity ? Number(capacity) : null } : {}),
+          ...(assignedWorkerId !== undefined
+            ? { assignedWorkerId: assignedWorkerId ? String(assignedWorkerId) : null }
+            : {}),
+          startDate: nextStart,
+          endDate: nextEnd,
+          updatedAt: new Date().toISOString(),
+        };
+        const updated = await updateDocumentById(COLLECTIONS.awarenessCampaigns, current.id, patch);
+        result = { campaign: updated || { ...current, ...patch }, previousStatus: current.status };
       }
-
-      const updated = {
-        ...current,
-        ...(title ? { title: title.trim() } : {}),
-        ...(venue ? { venue: venue.trim() } : {}),
-        ...(address ? { address: address.trim() } : {}),
-        ...(status ? { status } : {}),
-        ...(capacity !== undefined ? { capacity: capacity ? Number(capacity) : null } : {}),
-        ...(assignedWorkerId !== undefined
-          ? { assignedWorkerId: assignedWorkerId ? String(assignedWorkerId) : null }
-          : {}),
-        startDate: nextStart,
-        endDate: nextEnd,
-        updatedAt: new Date().toISOString(),
-      };
-      campaigns[idx] = updated;
-      writeCollection(DATA_FILES.awarenessCampaigns, campaigns);
-      return { campaign: updated, previousStatus: current.status };
-    });
+    }
 
     if (result.errorStatus) {
       return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
     }
 
     if (result.campaign.status === "Cancelled" && result.previousStatus !== "Cancelled") {
-      const regs = readCollection(DATA_FILES.campaignRegistrations).filter(
-        (r) => String(r.campaignId) === String(result.campaign.id) && r.status !== "cancelled"
-      );
+      const regs = (
+        await listDocuments(COLLECTIONS.campaignRegistrations, {
+          campaignId: String(result.campaign.id),
+        })
+      ).filter((r) => r.status !== "cancelled");
       for (const r of regs) {
-        createNotification({
+        await createNotificationRecord({
           title: "Awareness Campaign Cancelled",
           message: `"${result.campaign.title}" scheduled for ${result.campaign.startDate} has been cancelled.`,
           targetRole: "member",
@@ -862,12 +855,13 @@ router.patch("/admin/campaigns/:id", requireAuth, requireRole("admin"), async (r
 // MEMBER & WORKER CAMPAIGN DISCOVERY & REG
 // ==========================================
 
-router.get("/campaigns", requireAuth, (req, res) => {
+router.get("/campaigns", requireAuth, async (req, res) => {
   try {
-    let campaigns = readCollection(DATA_FILES.awarenessCampaigns).filter(
-      (c) => c.status !== "Draft"
-    );
-    const regs = readCollection(DATA_FILES.campaignRegistrations);
+    const [allCampaigns, regs] = await Promise.all([
+      listDocuments(COLLECTIONS.awarenessCampaigns, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.campaignRegistrations),
+    ]);
+    let campaigns = allCampaigns.filter((c) => c.status !== "Draft");
 
     const category = (req.query.category || "All").toString().trim();
     const statusFilter = (req.query.status || "All").toString().trim();
@@ -921,10 +915,12 @@ router.get("/campaigns", requireAuth, (req, res) => {
   }
 });
 
-router.get("/campaign-registrations/me", requireAuth, (req, res) => {
+router.get("/campaign-registrations/me", requireAuth, async (req, res) => {
   try {
-    const mine = readCollection(DATA_FILES.campaignRegistrations).filter(
-      (r) => r.memberId === req.user.uid
+    const mine = await listDocuments(
+      COLLECTIONS.campaignRegistrations,
+      { memberId: req.user.uid },
+      { sort: { registeredAt: -1 } }
     );
     return res.json({ success: true, registrations: mine, total: mine.length });
   } catch {
@@ -941,8 +937,7 @@ router.post("/campaigns/:id/register", requireAuth, async (req, res) => {
       });
     }
 
-    const campaigns = readCollection(DATA_FILES.awarenessCampaigns);
-    const campaign = campaigns.find((c) => String(c.id) === String(req.params.id));
+    const campaign = await findDocumentById(COLLECTIONS.awarenessCampaigns, req.params.id);
     if (!campaign || campaign.status === "Draft") {
       return res.status(404).json({ success: false, message: "Awareness campaign not found." });
     }
@@ -953,60 +948,48 @@ router.post("/campaigns/:id/register", requireAuth, async (req, res) => {
       });
     }
 
-    const result = await withCollectionLock(DATA_FILES.campaignRegistrations, () => {
-      const regs = readCollection(DATA_FILES.campaignRegistrations);
-      const duplicate = regs.find(
-        (r) =>
-          String(r.campaignId) === String(campaign.id) &&
-          r.memberId === req.user.uid &&
-          r.status !== "cancelled"
-      );
-      if (duplicate) {
-        return {
-          errorStatus: 409,
-          errorMessage: "You are already registered for this awareness campaign.",
-        };
-      }
-
-      if (typeof campaign.capacity === "number" && campaign.capacity > 0) {
-        const activeCount = regs.filter(
-          (r) => String(r.campaignId) === String(campaign.id) && r.status !== "cancelled"
-        ).length;
-        if (activeCount >= campaign.capacity) {
-          return {
-            errorStatus: 409,
-            errorMessage: "This awareness campaign has reached full participant capacity.",
-          };
-        }
-      }
-
-      const users = readCollection(DATA_FILES.users);
-      const user = users.find((u) => u.id === req.user.uid);
-      const nowIso = new Date().toISOString();
-
-      const reg = {
-        id: `creg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        campaignId: String(campaign.id),
-        campaignTitle: campaign.title,
-        venue: campaign.venue,
-        startDate: campaign.startDate,
-        endDate: campaign.endDate,
-        memberId: req.user.uid,
-        memberName: user?.name || "Community Member",
-        status: "registered",
-        registeredAt: nowIso,
-        updatedAt: nowIso,
-      };
-      regs.unshift(reg);
-      writeCollection(DATA_FILES.campaignRegistrations, regs);
-      return { registration: reg };
+    const regs = await listDocuments(COLLECTIONS.campaignRegistrations, {
+      campaignId: String(campaign.id),
     });
-
-    if (result.errorStatus) {
-      return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
+    const duplicate = regs.find(
+      (r) => r.memberId === req.user.uid && r.status !== "cancelled"
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        success: false,
+        message: "You are already registered for this awareness campaign.",
+      });
     }
 
-    createNotification({
+    if (typeof campaign.capacity === "number" && campaign.capacity > 0) {
+      const activeCount = regs.filter((r) => r.status !== "cancelled").length;
+      if (activeCount >= campaign.capacity) {
+        return res.status(409).json({
+          success: false,
+          message: "This awareness campaign has reached full participant capacity.",
+        });
+      }
+    }
+
+    const user = await findUserById(req.user.uid);
+    const nowIso = new Date().toISOString();
+
+    const reg = {
+      id: `creg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      campaignId: String(campaign.id),
+      campaignTitle: campaign.title,
+      venue: campaign.venue,
+      startDate: campaign.startDate,
+      endDate: campaign.endDate,
+      memberId: req.user.uid,
+      memberName: user?.name || "Community Member",
+      status: "registered",
+      registeredAt: nowIso,
+      updatedAt: nowIso,
+    };
+    await insertDocument(COLLECTIONS.campaignRegistrations, reg);
+
+    await createNotificationRecord({
       title: "Campaign Registration Confirmed",
       message: `You are registered for "${campaign.title}" (${campaign.startDate} at ${campaign.venue}).`,
       targetRole: "member",
@@ -1017,7 +1000,7 @@ router.post("/campaigns/:id/register", requireAuth, async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Registered for awareness campaign.",
-      registration: result.registration,
+      registration: reg,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to register for campaign." });
@@ -1026,34 +1009,28 @@ router.post("/campaigns/:id/register", requireAuth, async (req, res) => {
 
 router.delete("/campaigns/:id/register", requireAuth, async (req, res) => {
   try {
-    const result = await withCollectionLock(DATA_FILES.campaignRegistrations, () => {
-      const regs = readCollection(DATA_FILES.campaignRegistrations);
-      const idx = regs.findIndex(
-        (r) =>
-          String(r.campaignId) === String(req.params.id) &&
-          r.memberId === req.user.uid &&
-          r.status !== "cancelled"
-      );
-      if (idx === -1) {
-        return { errorStatus: 404, errorMessage: "Active campaign registration not found." };
-      }
-
-      regs[idx] = {
-        ...regs[idx],
-        status: "cancelled",
-        updatedAt: new Date().toISOString(),
-      };
-      writeCollection(DATA_FILES.campaignRegistrations, regs);
-      return { registration: regs[idx] };
+    const regs = await listDocuments(COLLECTIONS.campaignRegistrations, {
+      campaignId: String(req.params.id),
+      memberId: req.user.uid,
     });
-
-    if (result.errorStatus) {
-      return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
+    const current = regs.find((r) => r.status !== "cancelled");
+    if (!current) {
+      return res.status(404).json({ success: false, message: "Active campaign registration not found." });
     }
 
-    createNotification({
+    const patch = {
+      status: "cancelled",
+      updatedAt: new Date().toISOString(),
+    };
+    const updatedReg =
+      (await updateDocumentById(COLLECTIONS.campaignRegistrations, current.id, patch)) || {
+        ...current,
+        ...patch,
+      };
+
+    await createNotificationRecord({
       title: "Campaign Registration Cancelled",
-      message: `Your registration for "${result.registration.campaignTitle}" has been cancelled.`,
+      message: `Your registration for "${updatedReg.campaignTitle}" has been cancelled.`,
       targetRole: "member",
       targetUserId: req.user.uid,
       type: "campaign",
@@ -1062,7 +1039,7 @@ router.delete("/campaigns/:id/register", requireAuth, async (req, res) => {
     return res.json({
       success: true,
       message: "Campaign registration cancelled.",
-      registration: result.registration,
+      registration: updatedReg,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to cancel registration." });
@@ -1070,12 +1047,13 @@ router.delete("/campaigns/:id/register", requireAuth, async (req, res) => {
 });
 
 // Worker participation (organizer-scoped)
-router.get("/worker/campaigns", requireAuth, requireRole("worker"), (req, res) => {
+router.get("/worker/campaigns", requireAuth, requireRole("worker"), async (req, res) => {
   try {
-    const campaigns = readCollection(DATA_FILES.awarenessCampaigns).filter(
-      (c) => c.status !== "Draft"
-    );
-    const regs = readCollection(DATA_FILES.campaignRegistrations);
+    const [allCampaigns, regs] = await Promise.all([
+      listDocuments(COLLECTIONS.awarenessCampaigns, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.campaignRegistrations),
+    ]);
+    const campaigns = allCampaigns.filter((c) => c.status !== "Draft");
 
     const items = campaigns.map((c) => {
       const isAuthorizedOrganizer =
@@ -1101,10 +1079,9 @@ router.get(
   "/worker/campaigns/:id/registrations",
   requireAuth,
   requireRole("worker"),
-  (req, res) => {
+  async (req, res) => {
     try {
-      const campaigns = readCollection(DATA_FILES.awarenessCampaigns);
-      const campaign = campaigns.find((c) => String(c.id) === String(req.params.id));
+      const campaign = await findDocumentById(COLLECTIONS.awarenessCampaigns, req.params.id);
       if (!campaign) {
         return res.status(404).json({ success: false, message: "Campaign not found." });
       }
@@ -1115,9 +1092,9 @@ router.get(
         });
       }
 
-      const regs = readCollection(DATA_FILES.campaignRegistrations).filter(
-        (r) => String(r.campaignId) === String(campaign.id)
-      );
+      const regs = await listDocuments(COLLECTIONS.campaignRegistrations, {
+        campaignId: String(campaign.id),
+      });
       return res.json({ success: true, registrations: regs, total: regs.length });
     } catch {
       return res.status(500).json({ success: false, message: "Unable to load participants." });
@@ -1139,8 +1116,7 @@ router.patch(
         });
       }
 
-      const campaigns = readCollection(DATA_FILES.awarenessCampaigns);
-      const campaign = campaigns.find((c) => String(c.id) === String(req.params.id));
+      const campaign = await findDocumentById(COLLECTIONS.awarenessCampaigns, req.params.id);
       if (!campaign) {
         return res.status(404).json({ success: false, message: "Campaign not found." });
       }
@@ -1151,29 +1127,28 @@ router.patch(
         });
       }
 
-      const result = await withCollectionLock(DATA_FILES.campaignRegistrations, () => {
-        const regs = readCollection(DATA_FILES.campaignRegistrations);
-        const idx = regs.findIndex(
-          (r) => String(r.id) === String(req.params.regId) && String(r.campaignId) === String(campaign.id)
-        );
-        if (idx === -1) return { errorStatus: 404, errorMessage: "Registration not found." };
-        if (regs[idx].status === "cancelled") {
-          return { errorStatus: 400, errorMessage: "Cannot mark attendance for a cancelled registration." };
-        }
-
-        regs[idx] = { ...regs[idx], status, updatedAt: new Date().toISOString() };
-        writeCollection(DATA_FILES.campaignRegistrations, regs);
-        return { registration: regs[idx] };
-      });
-
-      if (result.errorStatus) {
-        return res.status(result.errorStatus).json({ success: false, message: result.errorMessage });
+      const current = await findDocumentById(COLLECTIONS.campaignRegistrations, req.params.regId);
+      if (!current || String(current.campaignId) !== String(campaign.id)) {
+        return res.status(404).json({ success: false, message: "Registration not found." });
       }
+      if (current.status === "cancelled") {
+        return res.status(400).json({
+          success: false,
+          message: "Cannot mark attendance for a cancelled registration.",
+        });
+      }
+
+      const patch = { status, updatedAt: new Date().toISOString() };
+      const updatedReg =
+        (await updateDocumentById(COLLECTIONS.campaignRegistrations, current.id, patch)) || {
+          ...current,
+          ...patch,
+        };
 
       return res.json({
         success: true,
         message: "Attendance updated.",
-        registration: result.registration,
+        registration: updatedReg,
       });
     } catch {
       return res.status(500).json({ success: false, message: "Unable to update attendance." });

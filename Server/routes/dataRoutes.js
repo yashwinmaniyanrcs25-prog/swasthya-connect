@@ -1,13 +1,17 @@
 import express from "express";
 import { requireAuth, requireRole } from "../middleware/authMiddleware.js";
+import { findUserById } from "../services/userRepository.js";
 import { processDueReminders } from "../services/reminderService.js";
 import {
-  computeOverviewStats,
-  createNotification,
-  DATA_FILES,
-  readCollection,
-  writeCollection,
-} from "../services/dataStore.js";
+  COLLECTIONS,
+  computeOverviewStatsMongo,
+  createNotificationRecord,
+  deleteDocumentById,
+  findDocumentById,
+  insertDocument,
+  listDocuments,
+  updateDocumentById,
+} from "../services/mongoRepository.js";
 
 const router = express.Router();
 
@@ -15,9 +19,9 @@ const router = express.Router();
 // DASHBOARD OVERVIEW (PUBLIC AGGREGATES ONLY)
 // ==========================================
 
-router.get("/dashboard/overview", (req, res) => {
+router.get("/dashboard/overview", async (req, res) => {
   try {
-    const overview = computeOverviewStats();
+    const overview = await computeOverviewStatsMongo();
     return res.json({
       success: true,
       overview,
@@ -35,16 +39,27 @@ router.get("/dashboard/overview", (req, res) => {
 // ROLE-BASED DASHBOARD STATISTICS (AUTH)
 // ==========================================
 
-router.get("/dashboard/statistics", requireAuth, (req, res) => {
+router.get("/dashboard/statistics", requireAuth, async (req, res) => {
   try {
-    const overview = computeOverviewStats();
-    const reports = readCollection(DATA_FILES.reports);
-    const camps = readCollection(DATA_FILES.camps);
-    const facilities = readCollection(DATA_FILES.facilities);
-    const appointments = readCollection(DATA_FILES.appointments);
-    const campRegistrations = readCollection(DATA_FILES.campRegistrations);
-    const feedbackComplaints = readCollection(DATA_FILES.feedbackComplaints);
-    const familyProfiles = readCollection(DATA_FILES.familyProfiles);
+    const [
+      overview,
+      reports,
+      camps,
+      facilities,
+      appointments,
+      campRegistrations,
+      feedbackComplaints,
+      familyProfiles,
+    ] = await Promise.all([
+      computeOverviewStatsMongo(),
+      listDocuments(COLLECTIONS.reports, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.camps, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.facilities, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.appointments, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.campRegistrations, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.feedbackComplaints, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.familyProfiles, {}, { sort: { createdAt: -1 } }),
+    ]);
 
     if (req.user.role === "worker") {
       return res.json({
@@ -76,8 +91,7 @@ router.get("/dashboard/statistics", requireAuth, (req, res) => {
     }
 
     const myReports = reports.filter((r) => r.userId === req.user.uid);
-    const allRecords = readCollection(DATA_FILES.healthRecords);
-    const myRecords = allRecords.filter((hr) => hr.userId === req.user.uid);
+    const myRecords = await listDocuments(COLLECTIONS.healthRecords, { userId: req.user.uid }, { sort: { createdAt: -1 } });
     const myAppointments = appointments.filter((a) => a.memberId === req.user.uid);
     const myRegistrations = campRegistrations.filter((r) => r.memberId === req.user.uid);
     const myFeedback = feedbackComplaints.filter((fc) => fc.memberId === req.user.uid);
@@ -116,10 +130,9 @@ router.get("/dashboard/statistics", requireAuth, (req, res) => {
 // AUTHENTICATED USER PROFILE
 // ==========================================
 
-router.get("/users/profile", requireAuth, (req, res) => {
+router.get("/users/profile", requireAuth, async (req, res) => {
   try {
-    const users = readCollection(DATA_FILES.users);
-    const user = users.find((u) => u.id === req.user.uid);
+    const user = await findUserById(req.user.uid);
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -150,13 +163,13 @@ router.get("/users/profile", requireAuth, (req, res) => {
 // FACILITIES (LIST / CREATE / UPDATE / DELETE)
 // ==========================================
 
-router.get("/facilities", (req, res) => {
+router.get("/facilities", async (req, res) => {
   try {
     const search = (req.query.search || "").toString().trim().toLowerCase();
     const type = (req.query.type || "All").toString().trim();
     const status = (req.query.status || "All").toString().trim();
 
-    let facilities = readCollection(DATA_FILES.facilities);
+    let facilities = await listDocuments(COLLECTIONS.facilities, {}, { sort: { createdAt: -1 } });
 
     if (search) {
       facilities = facilities.filter(
@@ -189,7 +202,7 @@ router.get("/facilities", (req, res) => {
   }
 });
 
-router.post("/facilities", requireAuth, requireRole("worker"), (req, res) => {
+router.post("/facilities", requireAuth, requireRole("worker"), async (req, res) => {
   try {
     const { name, location, type, phone, status, services, hours } = req.body || {};
 
@@ -200,7 +213,7 @@ router.post("/facilities", requireAuth, requireRole("worker"), (req, res) => {
       });
     }
 
-    const facilities = readCollection(DATA_FILES.facilities);
+    const facilities = await listDocuments(COLLECTIONS.facilities);
     const duplicate = facilities.find(
       (f) =>
         f.name.toLowerCase() === name.trim().toLowerCase() &&
@@ -228,9 +241,8 @@ router.post("/facilities", requireAuth, requireRole("worker"), (req, res) => {
       updatedAt: new Date().toISOString(),
     };
 
-    facilities.unshift(newFacility);
-    writeCollection(DATA_FILES.facilities, facilities);
-    createNotification({
+    await insertDocument(COLLECTIONS.facilities, newFacility);
+    await createNotificationRecord({
       title: "New Healthcare Facility Added",
       message: `${newFacility.name} (${newFacility.location}) is now listed.`,
       targetRole: "all",
@@ -250,11 +262,10 @@ router.post("/facilities", requireAuth, requireRole("worker"), (req, res) => {
   }
 });
 
-router.patch("/facilities/:id", requireAuth, requireRole("worker"), (req, res) => {
+router.patch("/facilities/:id", requireAuth, requireRole("worker"), async (req, res) => {
   try {
-    const facilities = readCollection(DATA_FILES.facilities);
-    const idx = facilities.findIndex((f) => String(f.id) === String(req.params.id));
-    if (idx === -1) {
+    const existing = await findDocumentById(COLLECTIONS.facilities, req.params.id);
+    if (!existing) {
       return res.status(404).json({
         success: false,
         message: "Facility not found.",
@@ -262,16 +273,18 @@ router.patch("/facilities/:id", requireAuth, requireRole("worker"), (req, res) =
     }
 
     const allowedFields = ["name", "location", "type", "phone", "status", "services", "hours"];
-    const updated = { ...facilities[idx] };
+    const patch = {};
     for (const field of allowedFields) {
       if (typeof req.body?.[field] === "string" && req.body[field].trim()) {
-        updated[field] = req.body[field].trim();
+        patch[field] = req.body[field].trim();
       }
     }
-    updated.updatedAt = new Date().toISOString();
+    patch.updatedAt = new Date().toISOString();
 
-    facilities[idx] = updated;
-    writeCollection(DATA_FILES.facilities, facilities);
+    const updated = (await updateDocumentById(COLLECTIONS.facilities, existing.id, patch)) || {
+      ...existing,
+      ...patch,
+    };
 
     return res.json({
       success: true,
@@ -286,18 +299,15 @@ router.patch("/facilities/:id", requireAuth, requireRole("worker"), (req, res) =
   }
 });
 
-router.delete("/facilities/:id", requireAuth, requireRole("worker"), (req, res) => {
+router.delete("/facilities/:id", requireAuth, requireRole("worker"), async (req, res) => {
   try {
-    const facilities = readCollection(DATA_FILES.facilities);
-    const next = facilities.filter((f) => String(f.id) !== String(req.params.id));
-    if (next.length === facilities.length) {
+    const deleted = await deleteDocumentById(COLLECTIONS.facilities, req.params.id);
+    if (!deleted) {
       return res.status(404).json({
         success: false,
         message: "Facility not found.",
       });
     }
-
-    writeCollection(DATA_FILES.facilities, next);
     return res.json({
       success: true,
       message: "Facility deleted successfully.",
@@ -314,10 +324,12 @@ router.delete("/facilities/:id", requireAuth, requireRole("worker"), (req, res) 
 // HEALTH CAMPS (LIST / CREATE / UPDATE / DELETE)
 // ==========================================
 
-router.get("/camps", (req, res) => {
+router.get("/camps", async (req, res) => {
   try {
-    let camps = readCollection(DATA_FILES.camps);
-    const registrations = readCollection(DATA_FILES.campRegistrations);
+    let [camps, registrations] = await Promise.all([
+      listDocuments(COLLECTIONS.camps, {}, { sort: { createdAt: -1 } }),
+      listDocuments(COLLECTIONS.campRegistrations),
+    ]);
     const status = (req.query.status || "All").toString().trim();
     if (status && status !== "All") {
       camps = camps.filter((c) => c.status === status);
@@ -353,7 +365,7 @@ router.get("/camps", (req, res) => {
   }
 });
 
-router.post("/camps", requireAuth, requireRole("worker"), (req, res) => {
+router.post("/camps", requireAuth, requireRole("worker"), async (req, res) => {
   try {
     const { title, location, date, time, description, capacity } = req.body || {};
     if (!title?.trim() || !location?.trim() || !date?.trim() || !time?.trim()) {
@@ -375,7 +387,7 @@ router.post("/camps", requireAuth, requireRole("worker"), (req, res) => {
       parsedCapacity = num;
     }
 
-    const camps = readCollection(DATA_FILES.camps);
+    const camps = await listDocuments(COLLECTIONS.camps);
     const duplicate = camps.find(
       (c) =>
         c.title.toLowerCase() === title.trim().toLowerCase() &&
@@ -402,9 +414,8 @@ router.post("/camps", requireAuth, requireRole("worker"), (req, res) => {
       createdAt: new Date().toISOString(),
     };
 
-    camps.unshift(newCamp);
-    writeCollection(DATA_FILES.camps, camps);
-    createNotification({
+    await insertDocument(COLLECTIONS.camps, newCamp);
+    await createNotificationRecord({
       title: "Upcoming Health Camp",
       message: `${newCamp.title} at ${newCamp.location} on ${newCamp.date}.`,
       targetRole: "all",
@@ -424,37 +435,36 @@ router.post("/camps", requireAuth, requireRole("worker"), (req, res) => {
   }
 });
 
-router.patch("/camps/:id", requireAuth, requireRole("worker"), (req, res) => {
+router.patch("/camps/:id", requireAuth, requireRole("worker"), async (req, res) => {
   try {
-    const camps = readCollection(DATA_FILES.camps);
-    const idx = camps.findIndex((c) => String(c.id) === String(req.params.id));
-    if (idx === -1) {
+    const existing = await findDocumentById(COLLECTIONS.camps, req.params.id);
+    if (!existing) {
       return res.status(404).json({ success: false, message: "Health camp not found." });
     }
     const allowed = ["title", "location", "date", "time", "description", "status"];
-    const updated = { ...camps[idx] };
+    const patch = {};
     for (const f of allowed) {
       if (typeof req.body?.[f] === "string" && req.body[f].trim()) {
-        updated[f] = req.body[f].trim();
+        patch[f] = req.body[f].trim();
       }
     }
-    updated.updatedAt = new Date().toISOString();
-    camps[idx] = updated;
-    writeCollection(DATA_FILES.camps, camps);
+    patch.updatedAt = new Date().toISOString();
+    const updated = (await updateDocumentById(COLLECTIONS.camps, existing.id, patch)) || {
+      ...existing,
+      ...patch,
+    };
     return res.json({ success: true, message: "Health camp updated.", camp: updated });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to update health camp." });
   }
 });
 
-router.delete("/camps/:id", requireAuth, requireRole("worker"), (req, res) => {
+router.delete("/camps/:id", requireAuth, requireRole("worker"), async (req, res) => {
   try {
-    const camps = readCollection(DATA_FILES.camps);
-    const next = camps.filter((c) => String(c.id) !== String(req.params.id));
-    if (next.length === camps.length) {
+    const deleted = await deleteDocumentById(COLLECTIONS.camps, req.params.id);
+    if (!deleted) {
       return res.status(404).json({ success: false, message: "Health camp not found." });
     }
-    writeCollection(DATA_FILES.camps, next);
     return res.json({ success: true, message: "Health camp deleted." });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to delete health camp." });
@@ -465,13 +475,12 @@ router.delete("/camps/:id", requireAuth, requireRole("worker"), (req, res) => {
 // COMMUNITY REPORTS (AUTH + ROLE SCOPED)
 // ==========================================
 
-router.get("/reports", requireAuth, (req, res) => {
+router.get("/reports", requireAuth, async (req, res) => {
   try {
-    const reports = readCollection(DATA_FILES.reports);
     const visible =
       req.user.role === "worker"
-        ? reports
-        : reports.filter((r) => r.userId === req.user.uid);
+        ? await listDocuments(COLLECTIONS.reports, {}, { sort: { createdAt: -1 } })
+        : await listDocuments(COLLECTIONS.reports, { userId: req.user.uid }, { sort: { createdAt: -1 } });
 
     return res.json({
       success: true,
@@ -487,7 +496,7 @@ router.get("/reports", requireAuth, (req, res) => {
   }
 });
 
-router.post("/reports", requireAuth, (req, res) => {
+router.post("/reports", requireAuth, async (req, res) => {
   try {
     const { title, location, category, description } = req.body || {};
     if (!title?.trim() || !location?.trim()) {
@@ -497,7 +506,6 @@ router.post("/reports", requireAuth, (req, res) => {
       });
     }
 
-    const reports = readCollection(DATA_FILES.reports);
     const newReport = {
       id: `rep-${Date.now()}`,
       userId: req.user.uid,
@@ -510,9 +518,8 @@ router.post("/reports", requireAuth, (req, res) => {
       updatedAt: new Date().toISOString(),
     };
 
-    reports.unshift(newReport);
-    writeCollection(DATA_FILES.reports, reports);
-    createNotification({
+    await insertDocument(COLLECTIONS.reports, newReport);
+    await createNotificationRecord({
       title: "New Community Health Report",
       message: `${newReport.title} reported in ${newReport.location}.`,
       targetRole: "worker",
@@ -532,7 +539,7 @@ router.post("/reports", requireAuth, (req, res) => {
   }
 });
 
-router.patch("/reports/:id", requireAuth, requireRole("worker"), (req, res) => {
+router.patch("/reports/:id", requireAuth, requireRole("worker"), async (req, res) => {
   try {
     const { status } = req.body || {};
     const validStatuses = new Set(["new", "reviewed", "resolved"]);
@@ -543,25 +550,26 @@ router.patch("/reports/:id", requireAuth, requireRole("worker"), (req, res) => {
       });
     }
 
-    const reports = readCollection(DATA_FILES.reports);
-    const idx = reports.findIndex((r) => String(r.id) === String(req.params.id));
-    if (idx === -1) {
+    const existing = await findDocumentById(COLLECTIONS.reports, req.params.id);
+    if (!existing) {
       return res.status(404).json({ success: false, message: "Report not found." });
     }
 
-    reports[idx] = {
-      ...reports[idx],
+    const patch = {
       status,
       updatedAt: new Date().toISOString(),
     };
-    writeCollection(DATA_FILES.reports, reports);
+    const updatedReport = (await updateDocumentById(COLLECTIONS.reports, existing.id, patch)) || {
+      ...existing,
+      ...patch,
+    };
 
-    if (reports[idx].userId) {
-      createNotification({
+    if (updatedReport.userId) {
+      await createNotificationRecord({
         title: "Report Status Updated",
-        message: `Your report "${reports[idx].title}" is now marked as ${status}.`,
+        message: `Your report "${updatedReport.title}" is now marked as ${status}.`,
         targetRole: "member",
-        targetUserId: reports[idx].userId,
+        targetUserId: updatedReport.userId,
         type: "report",
       });
     }
@@ -569,17 +577,16 @@ router.patch("/reports/:id", requireAuth, requireRole("worker"), (req, res) => {
     return res.json({
       success: true,
       message: "Report status updated.",
-      report: reports[idx],
+      report: updatedReport,
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to update report." });
   }
 });
 
-router.delete("/reports/:id", requireAuth, (req, res) => {
+router.delete("/reports/:id", requireAuth, async (req, res) => {
   try {
-    const reports = readCollection(DATA_FILES.reports);
-    const target = reports.find((r) => String(r.id) === String(req.params.id));
+    const target = await findDocumentById(COLLECTIONS.reports, req.params.id);
     if (!target) {
       return res.status(404).json({ success: false, message: "Report not found." });
     }
@@ -587,8 +594,7 @@ router.delete("/reports/:id", requireAuth, (req, res) => {
       return res.status(403).json({ success: false, message: "Not authorized to delete this report." });
     }
 
-    const next = reports.filter((r) => String(r.id) !== String(req.params.id));
-    writeCollection(DATA_FILES.reports, next);
+    await deleteDocumentById(COLLECTIONS.reports, target.id);
     return res.json({ success: true, message: "Report deleted." });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to delete report." });
@@ -599,10 +605,12 @@ router.delete("/reports/:id", requireAuth, (req, res) => {
 // PERSONAL HEALTH RECORDS (OWNER ONLY)
 // ==========================================
 
-router.get("/health-records", requireAuth, (req, res) => {
+router.get("/health-records", requireAuth, async (req, res) => {
   try {
-    const records = readCollection(DATA_FILES.healthRecords).filter(
-      (hr) => hr.userId === req.user.uid
+    const records = await listDocuments(
+      COLLECTIONS.healthRecords,
+      { userId: req.user.uid },
+      { sort: { createdAt: -1 } }
     );
     return res.json({
       success: true,
@@ -618,7 +626,7 @@ router.get("/health-records", requireAuth, (req, res) => {
   }
 });
 
-router.post("/health-records", requireAuth, (req, res) => {
+router.post("/health-records", requireAuth, async (req, res) => {
   try {
     const { type, title, value, notes } = req.body || {};
     const validTypes = new Set(["concern", "measurement", "medication"]);
@@ -629,7 +637,6 @@ router.post("/health-records", requireAuth, (req, res) => {
       });
     }
 
-    const records = readCollection(DATA_FILES.healthRecords);
     const newRecord = {
       id: `hr-${Date.now()}`,
       userId: req.user.uid,
@@ -640,8 +647,7 @@ router.post("/health-records", requireAuth, (req, res) => {
       createdAt: new Date().toISOString(),
     };
 
-    records.unshift(newRecord);
-    writeCollection(DATA_FILES.healthRecords, records);
+    await insertDocument(COLLECTIONS.healthRecords, newRecord);
 
     return res.status(201).json({
       success: true,
@@ -656,10 +662,9 @@ router.post("/health-records", requireAuth, (req, res) => {
   }
 });
 
-router.delete("/health-records/:id", requireAuth, (req, res) => {
+router.delete("/health-records/:id", requireAuth, async (req, res) => {
   try {
-    const records = readCollection(DATA_FILES.healthRecords);
-    const target = records.find((hr) => String(hr.id) === String(req.params.id));
+    const target = await findDocumentById(COLLECTIONS.healthRecords, req.params.id);
     if (!target) {
       return res.status(404).json({ success: false, message: "Health record not found." });
     }
@@ -667,8 +672,7 @@ router.delete("/health-records/:id", requireAuth, (req, res) => {
       return res.status(403).json({ success: false, message: "Not authorized to delete this record." });
     }
 
-    const next = records.filter((hr) => String(hr.id) !== String(req.params.id));
-    writeCollection(DATA_FILES.healthRecords, next);
+    await deleteDocumentById(COLLECTIONS.healthRecords, target.id);
     return res.json({ success: true, message: "Health record deleted." });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to delete health record." });
@@ -679,12 +683,12 @@ router.delete("/health-records/:id", requireAuth, (req, res) => {
 // NOTIFICATIONS (AUTH)
 // ==========================================
 
-router.get("/notifications", requireAuth, (req, res) => {
+router.get("/notifications", requireAuth, async (req, res) => {
   try {
     if (req.user.role === "member") {
-      processDueReminders(req.user.uid);
+      await processDueReminders(req.user.uid);
     }
-    const all = readCollection(DATA_FILES.notifications);
+    const all = await listDocuments(COLLECTIONS.notifications, {}, { sort: { createdAt: -1 } });
     const mine = all.filter(
       (n) =>
         (!n.targetUserId && (n.targetRole === "all" || n.targetRole === req.user.role)) ||
@@ -708,19 +712,17 @@ router.get("/notifications", requireAuth, (req, res) => {
   }
 });
 
-router.patch("/notifications/:id/read", requireAuth, (req, res) => {
+router.patch("/notifications/:id/read", requireAuth, async (req, res) => {
   try {
-    const all = readCollection(DATA_FILES.notifications);
-    const idx = all.findIndex((n) => String(n.id) === String(req.params.id));
-    if (idx === -1) {
+    const target = await findDocumentById(COLLECTIONS.notifications, req.params.id);
+    if (!target) {
       return res.status(404).json({ success: false, message: "Notification not found." });
     }
-    const readBy = Array.isArray(all[idx].readBy) ? all[idx].readBy : [];
+    const readBy = Array.isArray(target.readBy) ? [...target.readBy] : [];
     if (!readBy.includes(req.user.uid)) {
       readBy.push(req.user.uid);
     }
-    all[idx] = { ...all[idx], readBy };
-    writeCollection(DATA_FILES.notifications, all);
+    await updateDocumentById(COLLECTIONS.notifications, target.id, { readBy });
     return res.json({ success: true, message: "Notification marked as read." });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to update notification." });

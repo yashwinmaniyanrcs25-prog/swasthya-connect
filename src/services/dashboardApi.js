@@ -1,4 +1,10 @@
 import { apiUrl } from "../config/api.js";
+import { isDemoModeEnabled } from "../config/demoMode.js";
+import {
+  handleDemoDashboardRequest,
+  handleDemoDocumentDownload,
+  handleDemoDocumentUpload,
+} from "../demo/demoApiHandler.js";
 
 function getAuthHeaders(extra = {}) {
   const token = sessionStorage.getItem("swasthya_session_token") || "";
@@ -10,6 +16,10 @@ function getAuthHeaders(extra = {}) {
 }
 
 async function requestJson(path, options = {}) {
+  if (isDemoModeEnabled()) {
+    return handleDemoDashboardRequest(path, options);
+  }
+
   const response = await fetch(apiUrl(path), {
     ...options,
     headers: getAuthHeaders(options.headers || {}),
@@ -570,6 +580,10 @@ export function fetchMedicalDocuments({ category = "All", search = "", sort = "n
 }
 
 export function uploadMedicalDocument({ file, displayName, category, onProgress }) {
+  if (isDemoModeEnabled()) {
+    return handleDemoDocumentUpload({ file, displayName, category, onProgress });
+  }
+
   return new Promise((resolve, reject) => {
     const token = sessionStorage.getItem("swasthya_session_token") || "";
     const xhr = new XMLHttpRequest();
@@ -622,6 +636,11 @@ export function deleteMedicalDocument(id) {
 }
 
 export async function downloadMedicalDocument(id, fallbackFilename = "document") {
+  if (isDemoModeEnabled()) {
+    handleDemoDocumentDownload(id, fallbackFilename);
+    return;
+  }
+
   const token = sessionStorage.getItem("swasthya_session_token") || "";
   const response = await fetch(apiUrl(`/api/documents/${encodeURIComponent(id)}/download`), {
     method: "GET",

@@ -245,7 +245,7 @@ test("runCoalescedSearch releases lock on success and error, coalesces concurren
 });
 
 test("Express /api/nearby-facilities enforces auth, validates coordinates, and searches local directory", async () => {
-  const testPort = 5075;
+  const testPort = 5077;
   const serverDir = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
   const { dir, filePath } = createTempDirectoryFile([
     {
@@ -276,11 +276,14 @@ test("Express /api/nearby-facilities enforces auth, validates coordinates, and s
       PORT: String(testPort),
       SESSION_SECRET: "test-local-osm-secret",
       OSM_HEALTHCARE_FILE: filePath,
+      MONGODB_TEST_SEED_USERS: JSON.stringify([
+        { id: "member-osm-1", name: "Member OSM", email: "member@gmail.com", role: "member", authProvider: "local", approvalStatus: "approved", accountStatus: "active" },
+      ]),
     },
     stdio: "ignore",
   });
 
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     try {
       const probe = await fetch(`http://localhost:${testPort}/`);
       if (probe.ok) break;

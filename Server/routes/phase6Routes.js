@@ -4,11 +4,14 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import {
-  DATA_FILES,
-  readCollection,
-  withCollectionLock,
-  writeCollection,
-} from "../services/dataStore.js";
+  COLLECTIONS,
+  deleteDocumentById,
+  findDocumentById,
+  getCollection,
+  insertDocument,
+  listDocuments,
+  updateDocumentById,
+} from "../services/mongoRepository.js";
 
 const router = express.Router();
 
@@ -44,17 +47,17 @@ function rejectWorkerFromPrivateContacts(req, res) {
 // EMERGENCY ASSISTANCE: TRUSTED CONTACTS
 // ==========================================
 
-router.get("/emergency-contacts", requireAuth, (req, res) => {
+router.get("/emergency-contacts", requireAuth, async (req, res) => {
   if (rejectWorkerFromPrivateContacts(req, res)) return;
   try {
-    const contacts = readCollection(DATA_FILES.emergencyContacts)
-      .filter((c) => c.memberId === req.user.uid)
-      .sort((a, b) => {
-        if (Boolean(a.isPrimary) !== Boolean(b.isPrimary)) {
-          return a.isPrimary ? -1 : 1;
-        }
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      });
+    const contacts = (
+      await listDocuments(COLLECTIONS.emergencyContacts, { memberId: req.user.uid })
+    ).sort((a, b) => {
+      if (Boolean(a.isPrimary) !== Boolean(b.isPrimary)) {
+        return a.isPrimary ? -1 : 1;
+      }
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
 
     return res.json({
       success: true,
@@ -97,58 +100,50 @@ router.post("/emergency-contacts", requireAuth, async (req, res) => {
       });
     }
 
-    const result = await withCollectionLock(DATA_FILES.emergencyContacts, () => {
-      const contacts = readCollection(DATA_FILES.emergencyContacts);
-      const mine = contacts.filter((c) => c.memberId === req.user.uid);
-
-      if (mine.length >= MAX_CONTACTS_PER_MEMBER) {
-        return {
-          errorStatus: 409,
-          errorMessage: `You can save up to ${MAX_CONTACTS_PER_MEMBER} trusted emergency contacts.`,
-        };
-      }
-
-      const incomingDigits = normalizePhoneDigits(normalizedPhone);
-      const duplicate = mine.find(
-        (c) => normalizePhoneDigits(c.phone) === incomingDigits
-      );
-      if (duplicate) {
-        return {
-          errorStatus: 409,
-          errorMessage: "This phone number is already in your trusted emergency contacts.",
-        };
-      }
-
-      const nowIso = new Date().toISOString();
-      const makePrimary = Boolean(isPrimary);
-      const updatedContacts = makePrimary
-        ? contacts.map((c) =>
-            c.memberId === req.user.uid ? { ...c, isPrimary: false } : c
-          )
-        : contacts;
-
-      const newContact = {
-        id: `ec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        memberId: req.user.uid,
-        name: trimmedName,
-        relationship: trimmedRel,
-        phone: normalizedPhone,
-        isPrimary: makePrimary,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      updatedContacts.unshift(newContact);
-      writeCollection(DATA_FILES.emergencyContacts, updatedContacts);
-      return { contact: newContact };
+    const mine = await listDocuments(COLLECTIONS.emergencyContacts, {
+      memberId: req.user.uid,
     });
-
-    if (result.errorStatus) {
-      return res.status(result.errorStatus).json({
+    if (mine.length >= MAX_CONTACTS_PER_MEMBER) {
+      return res.status(409).json({
         success: false,
-        message: result.errorMessage,
+        message: `You can save up to ${MAX_CONTACTS_PER_MEMBER} trusted emergency contacts.`,
       });
     }
+
+    const incomingDigits = normalizePhoneDigits(normalizedPhone);
+    const duplicate = mine.find(
+      (c) => normalizePhoneDigits(c.phone) === incomingDigits
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        success: false,
+        message: "This phone number is already in your trusted emergency contacts.",
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const makePrimary = Boolean(isPrimary);
+    if (makePrimary) {
+      const col = await getCollection(COLLECTIONS.emergencyContacts);
+      await col.updateMany(
+        { memberId: req.user.uid },
+        { $set: { isPrimary: false } }
+      );
+    }
+
+    const newContact = {
+      id: `ec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      memberId: req.user.uid,
+      name: trimmedName,
+      relationship: trimmedRel,
+      phone: normalizedPhone,
+      isPrimary: makePrimary,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await insertDocument(COLLECTIONS.emergencyContacts, newContact);
+    const result = { contact: newContact };
 
     return res.status(201).json({
       success: true,
@@ -168,94 +163,81 @@ router.patch("/emergency-contacts/:id", requireAuth, async (req, res) => {
   try {
     const { name, relationship, phone, isPrimary } = req.body || {};
 
-    const result = await withCollectionLock(DATA_FILES.emergencyContacts, () => {
-      const contacts = readCollection(DATA_FILES.emergencyContacts);
-      const idx = contacts.findIndex((c) => String(c.id) === String(req.params.id));
-      if (idx === -1) {
-        return { errorStatus: 404, errorMessage: "Emergency contact not found." };
-      }
-
-      const current = contacts[idx];
-      if (current.memberId !== req.user.uid) {
-        return {
-          errorStatus: 403,
-          errorMessage: "Not authorized to modify another member's emergency contact.",
-        };
-      }
-
-      const next = { ...current };
-
-      if (name !== undefined) {
-        const trimmedName = typeof name === "string" ? name.trim() : "";
-        if (!trimmedName || trimmedName.length > 80) {
-          return {
-            errorStatus: 400,
-            errorMessage: "Contact name is required (up to 80 characters).",
-          };
-        }
-        next.name = trimmedName;
-      }
-
-      if (relationship !== undefined) {
-        const trimmedRel = typeof relationship === "string" ? relationship.trim() : "";
-        if (!trimmedRel || trimmedRel.length > 40) {
-          return {
-            errorStatus: 400,
-            errorMessage: "Relationship is required (up to 40 characters).",
-          };
-        }
-        next.relationship = trimmedRel;
-      }
-
-      if (phone !== undefined) {
-        const normalizedPhone = normalizePhoneNumber(phone);
-        if (!normalizedPhone) {
-          return {
-            errorStatus: 400,
-            errorMessage: "Please enter a valid phone number (7 to 15 digits).",
-          };
-        }
-        const incomingDigits = normalizePhoneDigits(normalizedPhone);
-        const dup = contacts.find(
-          (c) =>
-            c.memberId === req.user.uid &&
-            String(c.id) !== String(current.id) &&
-            normalizePhoneDigits(c.phone) === incomingDigits
-        );
-        if (dup) {
-          return {
-            errorStatus: 409,
-            errorMessage: "Another trusted contact already uses this phone number.",
-          };
-        }
-        next.phone = normalizedPhone;
-      }
-
-      if (isPrimary !== undefined) {
-        next.isPrimary = Boolean(isPrimary);
-      }
-
-      next.updatedAt = new Date().toISOString();
-
-      let nextList = contacts.map((c, i) => (i === idx ? next : c));
-      if (next.isPrimary) {
-        nextList = nextList.map((c) =>
-          c.memberId === req.user.uid && String(c.id) !== String(next.id)
-            ? { ...c, isPrimary: false }
-            : c
-        );
-      }
-
-      writeCollection(DATA_FILES.emergencyContacts, nextList);
-      return { contact: next };
-    });
-
-    if (result.errorStatus) {
-      return res.status(result.errorStatus).json({
+    const current = await findDocumentById(COLLECTIONS.emergencyContacts, req.params.id);
+    if (!current) {
+      return res.status(404).json({ success: false, message: "Emergency contact not found." });
+    }
+    if (current.memberId !== req.user.uid) {
+      return res.status(403).json({
         success: false,
-        message: result.errorMessage,
+        message: "Not authorized to modify another member's emergency contact.",
       });
     }
+
+    const patch = {};
+
+    if (name !== undefined) {
+      const trimmedName = typeof name === "string" ? name.trim() : "";
+      if (!trimmedName || trimmedName.length > 80) {
+        return res.status(400).json({
+          success: false,
+          message: "Contact name is required (up to 80 characters).",
+        });
+      }
+      patch.name = trimmedName;
+    }
+
+    if (relationship !== undefined) {
+      const trimmedRel = typeof relationship === "string" ? relationship.trim() : "";
+      if (!trimmedRel || trimmedRel.length > 40) {
+        return res.status(400).json({
+          success: false,
+          message: "Relationship is required (up to 40 characters).",
+        });
+      }
+      patch.relationship = trimmedRel;
+    }
+
+    if (phone !== undefined) {
+      const normalizedPhone = normalizePhoneNumber(phone);
+      if (!normalizedPhone) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid phone number (7 to 15 digits).",
+        });
+      }
+      const mine = await listDocuments(COLLECTIONS.emergencyContacts, {
+        memberId: req.user.uid,
+      });
+      const incomingDigits = normalizePhoneDigits(normalizedPhone);
+      const dup = mine.find(
+        (c) =>
+          String(c.id) !== String(current.id) &&
+          normalizePhoneDigits(c.phone) === incomingDigits
+      );
+      if (dup) {
+        return res.status(409).json({
+          success: false,
+          message: "Another trusted contact already uses this phone number.",
+        });
+      }
+      patch.phone = normalizedPhone;
+    }
+
+    if (isPrimary !== undefined) {
+      patch.isPrimary = Boolean(isPrimary);
+      if (patch.isPrimary) {
+        const col = await getCollection(COLLECTIONS.emergencyContacts);
+        await col.updateMany(
+          { memberId: req.user.uid, id: { $ne: current.id } },
+          { $set: { isPrimary: false } }
+        );
+      }
+    }
+
+    patch.updatedAt = new Date().toISOString();
+    const updated = await updateDocumentById(COLLECTIONS.emergencyContacts, current.id, patch);
+    const result = { contact: updated || { ...current, ...patch } };
 
     return res.json({
       success: true,
@@ -273,30 +255,17 @@ router.patch("/emergency-contacts/:id", requireAuth, async (req, res) => {
 router.delete("/emergency-contacts/:id", requireAuth, async (req, res) => {
   if (rejectWorkerFromPrivateContacts(req, res)) return;
   try {
-    const result = await withCollectionLock(DATA_FILES.emergencyContacts, () => {
-      const contacts = readCollection(DATA_FILES.emergencyContacts);
-      const target = contacts.find((c) => String(c.id) === String(req.params.id));
-      if (!target) {
-        return { errorStatus: 404, errorMessage: "Emergency contact not found." };
-      }
-      if (target.memberId !== req.user.uid) {
-        return {
-          errorStatus: 403,
-          errorMessage: "Not authorized to delete another member's emergency contact.",
-        };
-      }
-
-      const nextList = contacts.filter((c) => String(c.id) !== String(req.params.id));
-      writeCollection(DATA_FILES.emergencyContacts, nextList);
-      return { deleted: true };
-    });
-
-    if (result.errorStatus) {
-      return res.status(result.errorStatus).json({
+    const target = await findDocumentById(COLLECTIONS.emergencyContacts, req.params.id);
+    if (!target) {
+      return res.status(404).json({ success: false, message: "Emergency contact not found." });
+    }
+    if (target.memberId !== req.user.uid) {
+      return res.status(403).json({
         success: false,
-        message: result.errorMessage,
+        message: "Not authorized to delete another member's emergency contact.",
       });
     }
+    await deleteDocumentById(COLLECTIONS.emergencyContacts, target.id);
 
     return res.json({
       success: true,
@@ -314,7 +283,13 @@ router.delete("/emergency-contacts/:id", requireAuth, async (req, res) => {
 // HEALTH EDUCATION LIBRARY (CURATED READ-ONLY)
 // ==========================================
 
-function loadEducationArticles() {
+async function loadEducationArticles() {
+  try {
+    const dbArticles = await listDocuments(COLLECTIONS.healthEducation);
+    if (dbArticles.length > 0) return dbArticles;
+  } catch {
+    // Fall through to bundled read-only static seed if collection not yet seeded
+  }
   if (!fs.existsSync(EDUCATION_FILE)) return [];
   try {
     const parsed = JSON.parse(fs.readFileSync(EDUCATION_FILE, "utf8"));
@@ -324,9 +299,9 @@ function loadEducationArticles() {
   }
 }
 
-router.get("/health-education", (req, res) => {
+router.get("/health-education", async (req, res) => {
   try {
-    const articles = loadEducationArticles();
+    const articles = await loadEducationArticles();
     const category = (req.query.category || "All").toString().trim();
     const language = (req.query.language || "en").toString().trim().toLowerCase();
     const search = (req.query.search || "").toString().trim().toLowerCase();
@@ -374,9 +349,9 @@ router.get("/health-education", (req, res) => {
   }
 });
 
-router.get("/health-education/:id", (req, res) => {
+router.get("/health-education/:id", async (req, res) => {
   try {
-    const articles = loadEducationArticles();
+    const articles = await loadEducationArticles();
     const article = articles.find((a) => String(a.id) === String(req.params.id));
     if (!article || (article.status && article.status !== "published")) {
       return res.status(404).json({
