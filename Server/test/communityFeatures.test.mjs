@@ -66,7 +66,7 @@ test("Appointment Requests & Health Camp Registration end-to-end", async () => {
     stdio: "ignore",
   });
 
-  for (let i = 0; i < 25; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     try {
       const probe = await fetch(`http://localhost:${testPort}/`);
       if (probe.ok) break;

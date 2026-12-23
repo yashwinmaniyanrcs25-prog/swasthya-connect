@@ -7,6 +7,9 @@ import {
 } from "./config/demoMode.js";
 import { handleDemoAuthRequest } from "./demo/demoApiHandler.js";
 import TactileButton from "./components/ui/TactileButton";
+import LanguageSelector from "./components/ui/LanguageSelector";
+import MobileNavDrawer, { MobileMenuButton } from "./components/ui/MobileNavDrawer";
+import { useLanguage } from "./i18n/LanguageContext.jsx";
 import {
   AdminRoleIcon,
   BellIcon,
@@ -35,16 +38,17 @@ import FamilyProfilesSection from "./components/FamilyProfilesSection";
 import EmergencyAssistanceSection from "./components/EmergencyAssistanceSection";
 import HealthEducationSection from "./components/HealthEducationSection";
 import AdminDashboardSection from "./components/AdminDashboardSection";
+import FacilityManagementPanel from "./components/FacilityManagementPanel";
+import HealthCampManagementPanel from "./components/HealthCampManagementPanel";
 import CommunityAwarenessSection from "./components/CommunityAwarenessSection";
 import MedicalDocumentVaultSection from "./components/MedicalDocumentVaultSection";
+import ReportHealthConcernPage from "./components/ReportHealthConcernPage";
+import CommunityHealthAnalyticsPage from "./components/CommunityHealthAnalyticsPage";
 import { MemberServicesHub, WorkerOperationsHub } from "./components/DashboardHubs";
 import { applyServiceWorkerUpdate, registerAppServiceWorker } from "./utils/swRegistration";
 import { apiUrl } from "./config/api";
 import {
-  createCamp,
-  createFacility,
   createHealthRecord,
-  createReport,
   deleteCamp,
   deleteFacility,
   deleteHealthRecord,
@@ -108,6 +112,7 @@ function getInitialShareToken() {
 }
 
 function App() {
+  const { t } = useLanguage();
   const [shareLocationToken, setShareLocationToken] = useState(getInitialShareToken);
   const [screen, setScreen] = useState(() =>
     getInitialShareToken() ? "phone-location-share" : "home"
@@ -125,6 +130,7 @@ function App() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeSection, setActiveSection] = useState("overview");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [facilitySearch, setFacilitySearch] = useState("");
   const [facilityFilter, setFacilityFilter] = useState("All");
   const [selectedFacility, setSelectedFacility] = useState(null);
@@ -182,29 +188,6 @@ function App() {
   // Inline CRUD form states
   const [workerActionPanel, setWorkerActionPanel] = useState("");
   const [memberActionPanel, setMemberActionPanel] = useState("");
-  const [facilityForm, setFacilityForm] = useState({
-    name: "",
-    location: "",
-    type: "PHC",
-    phone: "",
-    status: "Available",
-    services: "",
-    hours: "",
-  });
-  const [campForm, setCampForm] = useState({
-    title: "",
-    location: "",
-    date: "",
-    time: "",
-    description: "",
-    capacity: "",
-  });
-  const [reportForm, setReportForm] = useState({
-    title: "",
-    location: "",
-    category: "concern",
-    description: "",
-  });
   const [recordForm, setRecordForm] = useState({
     type: "measurement",
     title: "",
@@ -435,9 +418,16 @@ function App() {
   }, [loadLiveData]);
 
   const filteredFacilities = facilities.filter((facility) => {
+    const isActive =
+      facility.isActive !== false && String(facility.status || "").toLowerCase() !== "inactive";
+    if (!isActive) return false;
+    const q = facilitySearch.toLowerCase();
     const matchesSearch =
-      (facility.name || "").toLowerCase().includes(facilitySearch.toLowerCase()) ||
-      (facility.location || "").toLowerCase().includes(facilitySearch.toLowerCase());
+      (facility.name || "").toLowerCase().includes(q) ||
+      (facility.location || "").toLowerCase().includes(q) ||
+      (facility.address || "").toLowerCase().includes(q) ||
+      (facility.district || "").toLowerCase().includes(q) ||
+      (facility.locality || "").toLowerCase().includes(q);
 
     const matchesFilter =
       facilityFilter === "All" || facility.type === facilityFilter;
@@ -749,6 +739,7 @@ const confirmPasswordReset = async () => {
     setActiveSection("overview");
     setMemberView("overview");
     setWorkerView("overview");
+    setMobileMenuOpen(false);
   };
 
   const getDashboardScreen = () => {
@@ -773,10 +764,10 @@ const confirmPasswordReset = async () => {
             className={`nav-dashboard-btn ${onDashboard ? "active" : ""}`}
             onClick={() => setScreen(targetDash)}
           >
-            {onDashboard ? "Dashboard" : "← Back to Dashboard"}
+            {onDashboard ? t("nav.dashboard") : `← ${t("common.backToDashboard")}`}
           </TactileButton>
           <TactileButton variant="secondary" size="sm" className="signin-button" onClick={signOut}>
-            Logout →
+            {t("nav.signOut")} →
           </TactileButton>
         </>
       );
@@ -784,7 +775,7 @@ const confirmPasswordReset = async () => {
 
     return (
       <TactileButton variant="primary" size="sm" className="signin-button" onClick={openSignIn}>
-        Sign In →
+        {t("nav.signIn")} →
       </TactileButton>
     );
   };
@@ -825,7 +816,7 @@ const confirmPasswordReset = async () => {
             NAVBAR
         ===================================== */}
 
-        <nav className="navbar" aria-label="Primary navigation">
+        <nav className="navbar" aria-label={t("nav.home")}>
 
           <div className="brand">
             <div className="brand-icon">
@@ -850,7 +841,7 @@ const confirmPasswordReset = async () => {
               onClick={() => navigateTo("overview")}
             >
               <OverviewIcon />
-              <span>Overview</span>
+              <span>{t("nav.overview")}</span>
             </button>
 
 
@@ -862,7 +853,7 @@ const confirmPasswordReset = async () => {
               }}
             >
               <FacilityIcon />
-              <span>Facilities</span>
+              <span>{t("nav.facilities")}</span>
             </button>
 
 
@@ -875,7 +866,7 @@ const confirmPasswordReset = async () => {
               onClick={() => navigateTo("camps")}
             >
               <CampIcon />
-              <span>Camps</span>
+              <span>{t("nav.camps")}</span>
             </button>
 
 
@@ -888,7 +879,7 @@ const confirmPasswordReset = async () => {
               onClick={() => navigateTo("reports")}
             >
               <ReportIcon />
-              <span>Reports</span>
+              <span>{t("nav.concerns")}</span>
             </button>
 
             <button
@@ -899,7 +890,7 @@ const confirmPasswordReset = async () => {
               }}
             >
               <AiSparkIcon />
-              <span>Swasthya AI</span>
+              <span>{t("nav.swasthyaAi")}</span>
             </button>
 
           </div>
@@ -907,26 +898,88 @@ const confirmPasswordReset = async () => {
 
           <div className="nav-right">
 
+            <LanguageSelector compact />
+
             <button
               className="notification-btn"
               onClick={() => {
                 setMessage(
                   userProfile
-                    ? `You have ${unreadCount} unread notification(s).`
-                    : "Sign in to view your notifications."
+                    ? t("notifications.unreadCount", { count: unreadCount })
+                    : t("auth.signInSubtitle")
                 );
               }}
-              title="Notifications"
-              aria-label="Notifications"
+              title={t("nav.notifications")}
+              aria-label={t("nav.notifications")}
             >
               <BellIcon />
             </button>
 
             {renderAuthNavActions()}
 
+            <MobileMenuButton
+              open={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((v) => !v)}
+            />
+
           </div>
 
         </nav>
+
+        <MobileNavDrawer
+          open={mobileMenuOpen}
+          onClose={() => setMobileMenuOpen(false)}
+          title={t("common.brand")}
+          items={[
+            {
+              id: "overview",
+              label: t("nav.overview"),
+              icon: <OverviewIcon />,
+              active: activeSection === "overview",
+              onClick: () => navigateTo("overview"),
+            },
+            {
+              id: "facilities",
+              label: t("nav.facilities"),
+              icon: <FacilityIcon />,
+              active: screen === "facilities",
+              onClick: () => {
+                setScreen("facilities");
+                setMessage("");
+              },
+            },
+            {
+              id: "camps",
+              label: t("nav.camps"),
+              icon: <CampIcon />,
+              active: activeSection === "camps",
+              onClick: () => navigateTo("camps"),
+            },
+            {
+              id: "reports",
+              label: t("nav.concerns"),
+              icon: <ReportIcon />,
+              active: activeSection === "reports",
+              onClick: () => navigateTo("reports"),
+            },
+            {
+              id: "swasthya-ai",
+              label: t("nav.swasthyaAi"),
+              icon: <AiSparkIcon />,
+              active: screen === "swasthya-ai",
+              onClick: () => {
+                setScreen("swasthya-ai");
+                setMessage("");
+              },
+            },
+          ]}
+          footer={
+            <div className="mobile-drawer-footer-actions">
+              <LanguageSelector />
+              {renderAuthNavActions()}
+            </div>
+          }
+        />
 
 
         {/* =====================================
@@ -942,28 +995,26 @@ const confirmPasswordReset = async () => {
 
             <div className="sc-hero-meta-row">
               <span className="section-label sc-kicker">
-                COMMUNITY HEALTH INFRASTRUCTURE
+                {t("home.eyebrow")}
               </span>
               <div className="status">
                 <span className="status-dot"></span>
                 {systemStatus === "offline"
-                  ? "BACKEND OFFLINE"
+                  ? t("common.backendOffline")
                   : systemStatus === "demo"
-                    ? "DEMO MODE"
+                    ? t("common.demoMode")
                     : systemStatus === "checking"
-                      ? "CONNECTING..."
-                      : "SYSTEM ACTIVE"}
+                      ? t("common.loading")
+                      : t("common.liveConnected")}
               </div>
             </div>
 
             <h1 className="sc-display-title">
-              Swasthya Connect
+              {t("home.title")}
             </h1>
 
             <p className="sc-hero-lead">
-              Precision community healthcare coordination — connecting residents,
-              health workers, nearby facilities, and clinical guidance in one
-              unified monochrome console.
+              {t("home.subtitle")}
             </p>
 
             <div className="sc-hero-actions">
@@ -975,7 +1026,7 @@ const confirmPasswordReset = async () => {
                   setMessage("");
                 }}
               >
-                Explore Facilities →
+                {t("home.exploreFacilities")} →
               </TactileButton>
               <TactileButton
                 variant="secondary"
@@ -985,7 +1036,7 @@ const confirmPasswordReset = async () => {
                   setMessage("");
                 }}
               >
-                Open Swasthya AI
+                {t("home.openAi")}
               </TactileButton>
             </div>
 
@@ -1025,7 +1076,7 @@ const confirmPasswordReset = async () => {
 
           <div className="card">
             <h3>
-              <FacilityIcon size={14} /> Healthcare Facilities
+              <FacilityIcon size={14} /> {t("home.statFacilities")}
             </h3>
 
             <div className="number">
@@ -1033,14 +1084,14 @@ const confirmPasswordReset = async () => {
             </div>
 
             <p>
-              {lastUpdated ? `Updated ${formatRelativeOrDate(lastUpdated)}` : "Registered facilities"}
+              {lastUpdated ? formatRelativeOrDate(lastUpdated) : t("home.facilitiesHeading")}
             </p>
           </div>
 
 
           <div className="card">
             <h3>
-              <CampIcon size={14} /> Health Camps
+              <CampIcon size={14} /> {t("home.statCamps")}
             </h3>
 
             <div className="number">
@@ -1048,14 +1099,14 @@ const confirmPasswordReset = async () => {
             </div>
 
             <p>
-              Active / upcoming camps
+              {t("home.campsHeading")}
             </p>
           </div>
 
 
           <div className="card">
             <h3>
-              <ReportIcon size={14} /> Community Reports
+              <ReportIcon size={14} /> {t("home.statConcerns")}
             </h3>
 
             <div className="number">
@@ -1063,14 +1114,14 @@ const confirmPasswordReset = async () => {
             </div>
 
             <p>
-              Reports received
+              {t("home.metricConcerns")}
             </p>
           </div>
 
 
           <div className="card">
             <h3>
-              <PinIcon size={14} /> Areas Covered
+              <PinIcon size={14} /> {t("home.statAreas")}
             </h3>
 
             <div className="number">
@@ -1078,7 +1129,7 @@ const confirmPasswordReset = async () => {
             </div>
 
             <p>
-              Communities connected
+              {t("home.provideConnect")}
             </p>
           </div>
 
@@ -1139,11 +1190,11 @@ const confirmPasswordReset = async () => {
               <div>
 
                 <h2>
-                  Healthcare Facilities
+                  {t("home.facilitiesHeading")}
                 </h2>
 
                 <p>
-                  Find healthcare services near your community
+                  {t("facilities.subtitle")}
                 </p>
 
               </div>
@@ -1154,16 +1205,16 @@ const confirmPasswordReset = async () => {
                   setMessage("");
                 }}
               >
-                View All
+                {t("common.viewAll")}
               </button>
 
             </div>
 
             {dataLoading ? (
-              <p className="empty-state-inline">Loading facilities...</p>
+              <p className="empty-state-inline">{t("common.loading")}</p>
             ) : (overview?.recentFacilities?.length ?? 0) === 0 ? (
               <p className="empty-state-inline">
-                No healthcare facilities registered yet.
+                {t("home.facilitiesEmpty")}
               </p>
             ) : (
               overview.recentFacilities.map((fac) => (
@@ -1177,7 +1228,7 @@ const confirmPasswordReset = async () => {
                       fac.status === "Available" ? "available" : "limited"
                     }
                   >
-                    {fac.status}
+                    {fac.status === "Available" ? t("common.available") : fac.status}
                   </span>
                 </div>
               ))
@@ -1200,11 +1251,11 @@ const confirmPasswordReset = async () => {
               <div>
 
                 <h2>
-                  Upcoming Health Camps
+                  {t("home.campsHeading")}
                 </h2>
 
                 <p>
-                  Health services coming to your community
+                  {t("member.upcomingCamps")}
                 </p>
 
               </div>
@@ -1212,20 +1263,20 @@ const confirmPasswordReset = async () => {
               <button
                 onClick={() => {
                   setMessage(
-                    `${overview?.campsCount ?? 0} health camps are currently active or upcoming.`
+                    `${overview?.campsCount ?? 0} ${t("home.campsHeading")}`
                   );
                 }}
               >
-                View All
+                {t("common.viewAll")}
               </button>
 
             </div>
 
             {dataLoading ? (
-              <p className="empty-state-inline">Loading health camps...</p>
+              <p className="empty-state-inline">{t("common.loading")}</p>
             ) : (overview?.upcomingCamps?.length ?? 0) === 0 ? (
               <p className="empty-state-inline">
-                No upcoming health camps scheduled yet.
+                {t("home.campsEmpty")}
               </p>
             ) : (
               overview.upcomingCamps.map((camp) => {
@@ -1266,11 +1317,11 @@ const confirmPasswordReset = async () => {
             <div>
 
               <h2>
-                Community Health Overview
+                {t("home.overviewTitle")}
               </h2>
 
               <p>
-                Understanding health needs across connected communities
+                {t("home.footerTagline")}
               </p>
 
             </div>
@@ -1278,10 +1329,10 @@ const confirmPasswordReset = async () => {
             <button
               onClick={() => {
                 loadLiveData();
-                setMessage("Community health overview refreshed from live backend records.");
+                setMessage(t("common.liveConnected"));
               }}
             >
-              Refresh Data
+              {t("common.refreshData")}
             </button>
 
           </div>
@@ -1291,7 +1342,7 @@ const confirmPasswordReset = async () => {
 
             <div>
               <span>
-                Health Concerns
+                {t("home.metricConcerns")}
               </span>
 
               <strong>
@@ -1302,7 +1353,7 @@ const confirmPasswordReset = async () => {
 
             <div>
               <span>
-                User Measurements
+                {t("home.metricMeasurements")}
               </span>
 
               <strong>
@@ -1313,7 +1364,7 @@ const confirmPasswordReset = async () => {
 
             <div>
               <span>
-                Resolved Reports
+                {t("home.metricResolved")}
               </span>
 
               <strong>
@@ -1324,7 +1375,7 @@ const confirmPasswordReset = async () => {
 
             <div>
               <span>
-                Pending Reports
+                {t("home.metricPending")}
               </span>
 
               <strong>
@@ -1348,11 +1399,11 @@ const confirmPasswordReset = async () => {
             <div>
 
               <h2>
-                What Swasthya Connect Provides
+                {t("home.providesTitle")}
               </h2>
 
               <p>
-                One platform for community healthcare access
+                {t("common.tagline")}
               </p>
 
             </div>
@@ -1371,7 +1422,7 @@ const confirmPasswordReset = async () => {
               }}
             >
               <FacilityIcon size={15} />
-              <span>Find Healthcare</span>
+              <span>{t("home.provideFacilities")}</span>
             </button>
 
             <button
@@ -1380,25 +1431,33 @@ const confirmPasswordReset = async () => {
               onClick={() => navigateTo("camps")}
             >
               <CampIcon size={15} />
-              <span>Discover Health Camps</span>
+              <span>{t("home.provideCamps")}</span>
             </button>
 
             <button
               type="button"
               className="sc-feature-pill"
-              onClick={() => navigateTo("reports")}
+              onClick={() => {
+                setScreen("report-concern");
+                setMessage("");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
             >
               <ReportIcon size={15} />
-              <span>Submit Health Reports</span>
+              <span>{t("home.provideConcerns")}</span>
             </button>
 
             <button
               type="button"
               className="sc-feature-pill"
-              onClick={() => navigateTo("reports")}
+              onClick={() => {
+                setScreen("community-analytics");
+                setMessage("");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
             >
               <OverviewIcon size={15} />
-              <span>Track Community Health</span>
+              <span>{t("home.provideTrack")}</span>
             </button>
 
             <button
@@ -1413,7 +1472,7 @@ const confirmPasswordReset = async () => {
               }}
             >
               <UserRoleIcon size={15} />
-              <span>Connect Communities</span>
+              <span>{t("home.provideConnect")}</span>
             </button>
 
           </div>
@@ -1426,7 +1485,7 @@ const confirmPasswordReset = async () => {
         ===================================== */}
 
         <footer>
-          Swasthya Connect • Community Healthcare Information Platform
+          {t("common.copyright", { year: new Date().getFullYear() })}
         </footer>
 
       </div>
@@ -1486,6 +1545,53 @@ if (screen === "swasthya-ai") {
 // HEALTHCARE FACILITIES
 // ==========================================
 
+if (screen === "community-analytics") {
+  return (
+    <CommunityHealthAnalyticsPage
+      userProfile={userProfile}
+      unreadCount={unreadCount}
+      authNavActions={renderAuthNavActions()}
+      onBackToDashboard={() => {
+        setMessage("");
+        if (userProfile) {
+          setScreen(getDashboardScreen());
+          loadLiveData({ silent: true });
+        } else {
+          setScreen("home");
+          setActiveSection("reports");
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }}
+    />
+  );
+}
+
+if (screen === "report-concern") {
+  return (
+    <ReportHealthConcernPage
+      userProfile={userProfile}
+      unreadCount={unreadCount}
+      authNavActions={renderAuthNavActions()}
+      onSignIn={() => openSignIn()}
+      onBackToDashboard={() => {
+        setMessage("");
+        if (userProfile) {
+          setScreen(getDashboardScreen());
+          loadLiveData({ silent: true });
+        } else {
+          setScreen("home");
+          setActiveSection("reports");
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }}
+      onSubmitted={async (res) => {
+        setMessage(res?.message || "Health concern submitted.");
+        await loadLiveData({ silent: true });
+      }}
+    />
+  );
+}
+
 if (screen === "facilities") {
   return (
     <div className="facilities-page">
@@ -1508,14 +1614,16 @@ if (screen === "facilities") {
 
         <div className="nav-right">
 
+          <LanguageSelector compact />
+
           <button
             className="notification-btn"
-            aria-label="Notifications"
+            aria-label={t("nav.notifications")}
             onClick={() => {
               setMessage(
                 userProfile
-                  ? `You have ${unreadCount} unread notification(s).`
-                  : "Sign in to view your notifications."
+                  ? t("notifications.unreadCount", { count: unreadCount })
+                  : t("auth.signInSubtitle")
               );
             }}
           >
@@ -1548,24 +1656,22 @@ if (screen === "facilities") {
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
-          <span>Back to Dashboard</span>
+          <span>{t("common.backToDashboard")}</span>
         </button>
 
 
         <span className="section-label">
-          HEALTHCARE ACCESS
+          {t("facilities.eyebrow")}
         </span>
 
 
         <h1>
-          Healthcare Facilities
+          {t("facilities.title")}
         </h1>
 
 
         <p>
-          Find hospitals, primary health centres,
-          clinics and other healthcare services
-          available in your community.
+          {t("facilities.subtitle")}
         </p>
 
       </header>
@@ -1603,7 +1709,7 @@ if (screen === "facilities") {
 
         <div className="facility-filters">
 
-          {["All", "Hospital", "PHC", "CHC", "Clinic"].map(
+          {["All", "Hospital", "PHC", "CHC", "Community Health Centre", "Clinic", "Pharmacy", "Diagnostic Centre"].map(
             (filter) => (
 
               <button
@@ -1925,9 +2031,9 @@ if (screen === "facilities") {
               className="back-button"
               onClick={() => setScreen("home")}
             >
-              ← Back
+              ← {t("common.back")}
             </TactileButton>
-            <span className="sc-mono-label">ACCESS GATEWAY // 01</span>
+            <LanguageSelector compact />
           </div>
 
           <div className="sc-gateway-brand">
@@ -1935,20 +2041,19 @@ if (screen === "facilities") {
               <BrandMarkIcon size={24} />
             </div>
             <div>
-              <span className="sc-kicker">SWASTHYACONNECT</span>
+              <span className="sc-kicker">{t("common.brand")}</span>
             </div>
           </div>
 
           <h1 className="sc-display-title sc-gateway-title">
-            Access Gateway
+            {t("auth.gatewayEyebrow")}
           </h1>
 
           <p className="sc-gateway-subtitle">
-            Select your operational role to authenticate into the community
-            healthcare console.
+            {t("auth.gatewaySubtitle")}
           </p>
 
-          <div className="sc-role-list" role="radiogroup" aria-label="Account role">
+          <div className="sc-role-list" role="radiogroup" aria-label={t("auth.gatewayTitle")}>
             <button
               type="button"
               className={
@@ -1966,11 +2071,11 @@ if (screen === "facilities") {
                 <WorkerRoleIcon />
               </div>
               <div className="sc-role-copy">
-                <h3>Health Worker</h3>
-                <p>Authorized BITSync clinical &amp; field personnel</p>
+                <h3>{t("auth.roleWorkerTitle")}</h3>
+                <p>{t("auth.roleWorkerDesc")}</p>
               </div>
               <span className="sc-role-check" aria-hidden="true">
-                {role === "worker" ? "SELECTED" : "→"}
+                {role === "worker" ? t("common.confirm") : "→"}
               </span>
             </button>
 
@@ -1991,11 +2096,11 @@ if (screen === "facilities") {
                 <UserRoleIcon />
               </div>
               <div className="sc-role-copy">
-                <h3>Community Member</h3>
-                <p>Personal health records, camps &amp; family profiles</p>
+                <h3>{t("auth.roleMemberTitle")}</h3>
+                <p>{t("auth.roleMemberDesc")}</p>
               </div>
               <span className="sc-role-check" aria-hidden="true">
-                {role === "member" ? "SELECTED" : "→"}
+                {role === "member" ? t("common.confirm") : "→"}
               </span>
             </button>
 
@@ -2016,11 +2121,11 @@ if (screen === "facilities") {
                 <AdminRoleIcon />
               </div>
               <div className="sc-role-copy">
-                <h3>Administrator</h3>
-                <p>Platform governance, verification &amp; audit logs</p>
+                <h3>{t("auth.roleAdminTitle")}</h3>
+                <p>{t("auth.roleAdminDesc")}</p>
               </div>
               <span className="sc-role-check" aria-hidden="true">
-                {role === "admin" ? "SELECTED" : "→"}
+                {role === "admin" ? t("common.confirm") : "→"}
               </span>
             </button>
           </div>
@@ -2077,9 +2182,9 @@ if (screen === "email") {
             className="back-button"
             onClick={() => setScreen("role")}
           >
-            ← Back
+            ← {t("common.back")}
           </TactileButton>
-          <span className="sc-mono-label">CREDENTIALS // {role.toUpperCase()}</span>
+          <LanguageSelector compact />
         </div>
 
         <div className="sc-gateway-brand">
@@ -2094,27 +2199,27 @@ if (screen === "email") {
         <h1 className="sc-display-title sc-gateway-title">
           {role === "admin"
             ? authView === "forgot"
-              ? "Reset Admin Password"
-              : "Administrator Sign In"
+              ? t("auth.forgotTitle")
+              : t("auth.roleAdminTitle")
             : role === "worker"
               ? authView === "register"
-                ? "Health Worker Registration"
+                ? t("auth.registerTitle")
                 : authView === "forgot"
-                  ? "Reset Worker Password"
-                  : "Health Worker Sign In"
+                  ? t("auth.forgotTitle")
+                  : t("auth.roleWorkerTitle")
               : authView === "register"
-                ? "Create Member Account"
+                ? t("auth.registerTitle")
                 : authView === "forgot"
-                  ? "Reset Member Password"
-                  : "Community Member Sign In"}
+                  ? t("auth.forgotTitle")
+                  : t("auth.roleMemberTitle")}
         </h1>
 
         <p className="sc-gateway-subtitle">
           {authView === "register"
-            ? "Create your SwasthyaConnect account with email and password."
+            ? t("auth.registerSubtitle")
             : authView === "forgot"
-              ? "Verify your email to set or reset your manual login password."
-              : "Sign in with Email & Password or continue with Google."}
+              ? t("auth.forgotSubtitle")
+              : t("auth.signInSubtitle")}
         </p>
 
         <div className="sc-gateway-form">
@@ -2241,7 +2346,7 @@ if (screen === "email") {
           {authView !== "forgot" && (
             <>
               <label htmlFor="auth-password-input">
-                Password
+                {t("auth.passwordLabel")}
               </label>
 
               <div className="sc-password-field">
@@ -2263,14 +2368,14 @@ if (screen === "email") {
                       }
                     }
                   }}
-                  placeholder={authView === "register" ? "Minimum 6 characters" : "Enter your password"}
+                  placeholder={t("auth.passwordPlaceholder")}
                 />
                 <button
                   type="button"
                   className="sc-password-toggle"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  title={showPassword ? "Hide password" : "Show password"}
+                  aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
+                  title={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
                 >
                   <EyeIcon open={showPassword} />
                 </button>
@@ -2280,7 +2385,7 @@ if (screen === "email") {
 
           {authView === "forgot" && resetRequested && (
             <>
-              <label htmlFor="auth-reset-code">Verification Code</label>
+              <label htmlFor="auth-reset-code">{t("auth.resetCodeLabel")}</label>
               <input
                 id="auth-reset-code"
                 className="auth-input"
@@ -2290,10 +2395,10 @@ if (screen === "email") {
                   setResetCode(e.target.value);
                   setMessage("");
                 }}
-                placeholder="6-digit verification code"
+                placeholder={t("auth.resetCodePlaceholder")}
               />
 
-              <label htmlFor="auth-new-password">New Password</label>
+              <label htmlFor="auth-new-password">{t("auth.newPasswordLabel")}</label>
               <div className="sc-password-field">
                 <input
                   id="auth-new-password"
@@ -2304,14 +2409,14 @@ if (screen === "email") {
                     setNewPassword(e.target.value);
                     setMessage("");
                   }}
-                  placeholder="Minimum 6 characters"
+                  placeholder={t("auth.newPasswordPlaceholder")}
                 />
                 <button
                   type="button"
                   className="sc-password-toggle"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  title={showPassword ? "Hide password" : "Show password"}
+                  aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
+                  title={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
                 >
                   <EyeIcon open={showPassword} />
                 </button>
@@ -2331,10 +2436,10 @@ if (screen === "email") {
                     setPasswordNotSetPrompt(false);
                     setAuthView("forgot");
                     setResetRequested(false);
-                    setMessage("Request a 6-digit verification code to set a password for your account.");
+                    setMessage(t("auth.forgotSubtitle"));
                   }}
                 >
-                  Set a Password Now →
+                  {t("auth.setPasswordBtn")} →
                 </button>
               )}
             </div>
@@ -2349,7 +2454,7 @@ if (screen === "email") {
               loading={loading}
               disabled={loading}
             >
-              {loading ? "Signing In..." : "Sign In →"}
+              {loading ? t("auth.signingIn") : `${t("auth.signInButton")} →`}
             </TactileButton>
           )}
 
@@ -2362,7 +2467,7 @@ if (screen === "email") {
               loading={loading}
               disabled={loading}
             >
-              {loading ? "Creating Account..." : "Create Account →"}
+              {loading ? t("auth.registering") : `${t("auth.registerButton")} →`}
             </TactileButton>
           )}
 
@@ -2376,10 +2481,10 @@ if (screen === "email") {
               disabled={loading}
             >
               {loading
-                ? "Processing..."
+                ? t("common.loading")
                 : resetRequested
-                  ? "Update Password →"
-                  : "Send Verification Code →"}
+                  ? `${t("auth.resetPasswordBtn")} →`
+                  : `${t("auth.sendResetCode")} →`}
             </TactileButton>
           )}
 
@@ -2395,7 +2500,7 @@ if (screen === "email") {
                     setMessage("");
                   }}
                 >
-                  Forgot / Set Password?
+                  {t("auth.forgotPassword")}
                 </button>
                 {role !== "admin" && (
                   <button
@@ -2406,7 +2511,7 @@ if (screen === "email") {
                       setMessage("");
                     }}
                   >
-                    Create Account
+                    {t("auth.registerButton")}
                   </button>
                 )}
               </>
@@ -2420,7 +2525,7 @@ if (screen === "email") {
                   setMessage("");
                 }}
               >
-                ← Back to Sign In
+                ← {t("auth.signInLink")}
               </button>
             )}
           </div>
@@ -2471,23 +2576,23 @@ if (screen === "email") {
   if (screen === "admin-dashboard") {
     return (
       <div className="worker-dashboard sc-animate-in">
-        <nav className="worker-navbar" aria-label="Administrator navigation">
+        <nav className="worker-navbar" aria-label={t("nav.adminConsole")}>
           <div className="worker-brand">
             <div className="worker-brand-icon"><AdminRoleIcon size={18} /></div>
             <div>
               <strong>Swasthya</strong>
-              <span>Admin Console</span>
+              <span>{t("nav.adminConsole")}</span>
             </div>
           </div>
 
           <div className="worker-nav-links">
             <button type="button" className="worker-nav-active">
               <OverviewIcon />
-              <span>Admin Console</span>
+              <span>{t("nav.adminConsole")}</span>
             </button>
             <button type="button" onClick={() => setScreen("facilities")}>
               <FacilityIcon />
-              <span>Facilities</span>
+              <span>{t("nav.facilities")}</span>
             </button>
             <button
               type="button"
@@ -2498,16 +2603,64 @@ if (screen === "email") {
               }}
             >
               <AiSparkIcon />
-              <span>Swasthya AI</span>
+              <span>{t("nav.swasthyaAi")}</span>
             </button>
           </div>
 
-          <div className="worker-nav-actions">{renderAuthNavActions()}</div>
+          <div className="worker-nav-actions">
+            <LanguageSelector compact />
+            {renderAuthNavActions()}
+            <MobileMenuButton
+              open={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((v) => !v)}
+            />
+          </div>
         </nav>
+
+        <MobileNavDrawer
+          open={mobileMenuOpen}
+          onClose={() => setMobileMenuOpen(false)}
+          title={t("nav.adminConsole")}
+          items={[
+            {
+              id: "admin",
+              label: t("nav.adminConsole"),
+              icon: <OverviewIcon />,
+              active: true,
+              onClick: () => {},
+            },
+            {
+              id: "facilities",
+              label: t("nav.facilities"),
+              icon: <FacilityIcon />,
+              active: false,
+              onClick: () => setScreen("facilities"),
+            },
+            {
+              id: "ai",
+              label: t("nav.swasthyaAi"),
+              icon: <AiSparkIcon />,
+              active: false,
+              onClick: () => {
+                setScreen("swasthya-ai");
+                setMessage("");
+              },
+            },
+          ]}
+          footer={
+            <div className="mobile-drawer-footer-actions">
+              <LanguageSelector />
+              {renderAuthNavActions()}
+            </div>
+          }
+        />
 
         <main className="worker-main">
           {message && <div className="member-message">{message}</div>}
-          <AdminDashboardSection onNotify={(msg) => setMessage(msg)} />
+          <AdminDashboardSection
+            onNotify={(msg) => setMessage(msg)}
+            onGlobalRefresh={() => loadLiveData({ silent: true })}
+          />
         </main>
       </div>
     );
@@ -2528,7 +2681,7 @@ if (screen === "email") {
     <div className="worker-dashboard sc-animate-in">
 
       {/* TOP NAVBAR */}
-      <nav className="worker-navbar" aria-label="Health Worker navigation">
+      <nav className="worker-navbar" aria-label={t("nav.workerConsole")}>
 
         <div className="worker-brand">
           <div className="worker-brand-icon">
@@ -2537,34 +2690,47 @@ if (screen === "email") {
 
           <div>
             <strong>Swasthya</strong>
-            <span>Worker</span>
+            <span>{t("common.worker")}</span>
           </div>
         </div>
 
 
         <div className="worker-nav-links">
 
-          <button className="worker-nav-active">
+          <button
+            type="button"
+            className={workerView === "overview" ? "worker-nav-active" : ""}
+            onClick={() => setWorkerView("overview")}
+          >
             <OverviewIcon />
-            <span>Overview</span>
+            <span>{t("nav.overview")}</span>
           </button>
 
-          <button onClick={() => setScreen("facilities")}>
+          <button type="button" onClick={() => setScreen("facilities")}>
             <FacilityIcon />
-            <span>Facilities</span>
-          </button>
-
-          <button onClick={() => setWorkerView("camps")}>
-            <CampIcon />
-            <span>Health Camps</span>
-          </button>
-
-          <button onClick={() => setWorkerView("reports")}>
-            <ReportIcon />
-            <span>Reports</span>
+            <span>{t("nav.facilities")}</span>
           </button>
 
           <button
+            type="button"
+            className={workerView === "registrations" ? "worker-nav-active" : ""}
+            onClick={() => setWorkerView("registrations")}
+          >
+            <CampIcon />
+            <span>{t("nav.camps")}</span>
+          </button>
+
+          <button
+            type="button"
+            className={workerView === "feedback" ? "worker-nav-active" : ""}
+            onClick={() => setWorkerView("feedback")}
+          >
+            <ReportIcon />
+            <span>{t("nav.feedback")}</span>
+          </button>
+
+          <button
+            type="button"
             className="nav-link-ai"
             onClick={() => {
               setScreen("swasthya-ai");
@@ -2572,22 +2738,101 @@ if (screen === "email") {
             }}
           >
             <AiSparkIcon />
-            <span>Swasthya AI</span>
+            <span>{t("nav.swasthyaAi")}</span>
           </button>
 
         </div>
 
 
-        <TactileButton
-          variant="secondary"
-          size="sm"
-          className="worker-logout"
-          onClick={signOut}
-        >
-          Logout →
-        </TactileButton>
+        <div className="worker-nav-actions">
+          <LanguageSelector compact />
+          <TactileButton
+            variant="secondary"
+            size="sm"
+            className="worker-logout"
+            onClick={signOut}
+          >
+            {t("nav.signOut")} →
+          </TactileButton>
+          <MobileMenuButton
+            open={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          />
+        </div>
 
       </nav>
+
+      <MobileNavDrawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        title={t("nav.workerConsole")}
+        items={[
+          {
+            id: "overview",
+            label: t("nav.overview"),
+            icon: <OverviewIcon />,
+            active: workerView === "overview",
+            onClick: () => setWorkerView("overview"),
+          },
+          {
+            id: "appointments",
+            label: t("nav.appointments"),
+            active: workerView === "appointments",
+            onClick: () => setWorkerView("appointments"),
+          },
+          {
+            id: "registrations",
+            label: t("nav.camps"),
+            icon: <CampIcon />,
+            active: workerView === "registrations",
+            onClick: () => setWorkerView("registrations"),
+          },
+          {
+            id: "feedback",
+            label: t("nav.feedback"),
+            icon: <ReportIcon />,
+            active: workerView === "feedback",
+            onClick: () => setWorkerView("feedback"),
+          },
+          {
+            id: "education",
+            label: t("nav.education"),
+            active: workerView === "education",
+            onClick: () => setWorkerView("education"),
+          },
+          {
+            id: "awareness",
+            label: t("nav.awareness"),
+            active: workerView === "awareness",
+            onClick: () => setWorkerView("awareness"),
+          },
+          {
+            id: "facilities",
+            label: t("nav.facilities"),
+            icon: <FacilityIcon />,
+            active: false,
+            onClick: () => setScreen("facilities"),
+          },
+          {
+            id: "ai",
+            label: t("nav.swasthyaAi"),
+            icon: <AiSparkIcon />,
+            active: false,
+            onClick: () => {
+              setScreen("swasthya-ai");
+              setMessage("");
+            },
+          },
+        ]}
+        footer={
+          <div className="mobile-drawer-footer-actions">
+            <LanguageSelector />
+            <TactileButton variant="secondary" size="sm" onClick={signOut}>
+              {t("nav.signOut")} →
+            </TactileButton>
+          </div>
+        }
+      />
 
 
       {/* MAIN CONTENT */}
@@ -2600,23 +2845,26 @@ if (screen === "email") {
 
           <div>
             <span className="worker-label">
-              HEALTH WORKER PORTAL
+              {t("worker.eyebrow")}
             </span>
 
             <h1>
-              Welcome back, <span>{userProfile?.name || "Health Worker"}</span>
+              {t("member.welcome", { name: userProfile?.name || t("common.worker") })}
             </h1>
 
             <p>
-              Manage healthcare services, health camps
-              and community reports from one place.
+              {t("worker.subtitle")}
             </p>
           </div>
 
 
           <div className="worker-status">
             <span></span>
-            {systemStatus === "offline" ? "Backend Offline" : systemStatus === "demo" ? "Demo Mode Active" : "System Active"}
+            {systemStatus === "offline"
+              ? t("common.backendOffline")
+              : systemStatus === "demo"
+                ? t("common.demoMode")
+                : t("common.liveConnected")}
           </div>
 
         </section>
@@ -2652,29 +2900,20 @@ if (screen === "email") {
             awarenessCount={awarenessCampaigns.length}
             onAddFacility={() => {
               setWorkerActionPanel("facility");
-              setTimeout(() => {
-                document
-                  .getElementById("worker-sec-facility-form")
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }, 50);
+              setWorkerView("facilities");
+              window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onNavigate={(id) => {
               if (id === "facilities") {
-                setWorkerActionPanel("facility");
-                setTimeout(() => {
-                  document
-                    .getElementById("worker-sec-facility-form")
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }, 50);
+                setWorkerActionPanel("");
+                setWorkerView("facilities");
+                window.scrollTo({ top: 0, behavior: "smooth" });
                 return;
               }
               if (id === "camps") {
                 setWorkerActionPanel("camp");
-                setTimeout(() => {
-                  document
-                    .getElementById("worker-sec-facility-form")
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }, 50);
+                setWorkerView("camps");
+                window.scrollTo({ top: 0, behavior: "smooth" });
                 return;
               }
               if (id === "reports") {
@@ -2695,7 +2934,7 @@ if (screen === "email") {
                 loadLiveData({ silent: true });
               }}
             >
-              ← Back to Operations Overview
+              ← {t("common.backToDashboard")}
             </button>
             <div className="feature-switcher-pills">
               {[
@@ -2722,7 +2961,15 @@ if (screen === "email") {
 
         {/* STATISTICS */}
 
-        <section className="worker-stats">
+        <div className="dashboard-section-panel">
+          <div className="section-panel-header">
+            <span className="section-panel-icon" aria-hidden="true">📊</span>
+            <div>
+              <h3>{t("workerExtra.analyticsTitle")}</h3>
+              <p>{t("workerExtra.analyticsDesc")}</p>
+            </div>
+          </div>
+          <section className="worker-stats">
 
           <div className="worker-stat-card">
 
@@ -2761,9 +3008,9 @@ if (screen === "email") {
             </div>
 
             <div>
-              <span>Community Reports</span>
+              <span>Health Concerns</span>
               <strong>{dashboardStats?.statistics?.reportsCount ?? overview?.reportsCount ?? 0}</strong>
-              <small>Reports received</small>
+              <small>Concerns received</small>
             </div>
 
           </div>
@@ -2784,14 +3031,23 @@ if (screen === "email") {
           </div>
 
         </section>
+        </div>
 
 
         {/* LOWER GRID */}
 
-        <section className="worker-content-grid">
+        <div className="dashboard-section-panel">
+          <div className="section-panel-header">
+            <span className="section-panel-icon" aria-hidden="true">🩺</span>
+            <div>
+              <h3>{t("workerExtra.concernsTitle")}</h3>
+              <p>{t("workerExtra.concernsDesc")}</p>
+            </div>
+          </div>
+          <section className="worker-content-grid">
 
 
-          {/* COMMUNITY REPORTS */}
+          {/* HEALTH CONCERNS */}
 
           <div className="worker-panel">
 
@@ -2799,10 +3055,10 @@ if (screen === "email") {
 
               <div>
                 <span className="worker-label">
-                  COMMUNITY
+                  COMMUNITY CONCERNS
                 </span>
 
-                <h2>Recent Reports</h2>
+                <h2>Submitted Health Concerns</h2>
 
                 <p>
                   Latest health concerns from your communities.
@@ -2820,64 +3076,92 @@ if (screen === "email") {
 
             {reports.length === 0 ? (
               <p className="empty-state-inline">
-                No community reports submitted yet.
+                No health concerns submitted yet.
               </p>
             ) : (
-              reports.slice(0, 6).map((rep) => (
-                <div className="worker-report" key={rep.id}>
-                  <div className="report-icon"><ReportIcon size={16} /></div>
-                  <div className="report-info">
-                    <strong>{rep.title}</strong>
-                    <span>
-                      {rep.location} · {formatRelativeOrDate(rep.createdAt)}
-                    </span>
-                  </div>
-                  <div className="inline-row-actions">
-                    <span
-                      className={
-                        rep.status === "resolved" || rep.status === "reviewed"
-                          ? "report-reviewed"
-                          : "report-new"
-                      }
-                    >
-                      {rep.status}
-                    </span>
-                    {rep.status !== "resolved" && (
+              reports.slice(0, 6).map((rep) => {
+                const statusLower = String(rep.status || "Pending").toLowerCase();
+                const isResolved = statusLower === "resolved";
+                const isUnderReview = statusLower === "under review" || statusLower === "reviewed";
+                return (
+                  <div className="worker-report" key={rep.id}>
+                    <div className="report-icon"><ReportIcon size={16} /></div>
+                    <div className="report-info">
+                      <strong>{rep.title}</strong>
+                      <span>
+                        {rep.memberName ? `${rep.memberName} · ` : ""}
+                        {rep.location}
+                        {rep.category ? ` · ${rep.category.replace("_", " ")}` : ""}
+                        {` · ${formatRelativeOrDate(rep.createdAt)}`}
+                      </span>
+                      {rep.description && (
+                        <small style={{ display: "block", color: "#a0a0a0", marginTop: "2px" }}>
+                          {rep.description}
+                        </small>
+                      )}
+                    </div>
+                    <div className="inline-row-actions">
+                      <span
+                        className={
+                          isResolved || isUnderReview
+                            ? "report-reviewed"
+                            : "report-new"
+                        }
+                      >
+                        {rep.status === "new" ? "Pending" : rep.status === "reviewed" ? "Under Review" : rep.status === "resolved" ? "Resolved" : rep.status}
+                      </span>
+                      {!isResolved && !isUnderReview && (
+                        <button
+                          type="button"
+                          className="mini-action-btn"
+                          onClick={async () => {
+                            try {
+                              await updateReportStatus(rep.id, "Under Review");
+                              setMessage(`Marked "${rep.title}" as Under Review.`);
+                              await loadLiveData({ silent: true });
+                            } catch (err) {
+                              setMessage(err.message);
+                            }
+                          }}
+                        >
+                          Under Review
+                        </button>
+                      )}
+                      {!isResolved && (
+                        <button
+                          type="button"
+                          className="mini-action-btn"
+                          onClick={async () => {
+                            try {
+                              await updateReportStatus(rep.id, "Resolved");
+                              setMessage(`Marked "${rep.title}" as Resolved.`);
+                              await loadLiveData({ silent: true });
+                            } catch (err) {
+                              setMessage(err.message);
+                            }
+                          }}
+                        >
+                          Resolve
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="mini-action-btn"
+                        className="mini-action-btn danger"
                         onClick={async () => {
                           try {
-                            await updateReportStatus(
-                              rep.id,
-                              rep.status === "new" ? "reviewed" : "resolved"
-                            );
+                            await deleteReport(rep.id);
                             await loadLiveData({ silent: true });
                           } catch (err) {
                             setMessage(err.message);
                           }
                         }}
                       >
-                        {rep.status === "new" ? "Review" : "Resolve"}
+                        Delete
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="mini-action-btn danger"
-                      onClick={async () => {
-                        try {
-                          await deleteReport(rep.id);
-                          await loadLiveData({ silent: true });
-                        } catch (err) {
-                          setMessage(err.message);
-                        }
-                      }}
-                    >
-                      Delete
-                    </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
 
           </div>
@@ -2902,14 +3186,15 @@ if (screen === "email") {
               </div>
 
               <button
+                type="button"
                 className="worker-view-btn"
-                onClick={() =>
-                  setWorkerActionPanel(
-                    workerActionPanel === "camp" ? "" : "camp"
-                  )
-                }
+                onClick={() => {
+                  setWorkerActionPanel("camp");
+                  setWorkerView("camps");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
               >
-                + Add Camp
+                {t("campMgmt.addBtn")}
               </button>
 
             </div>
@@ -2945,7 +3230,7 @@ if (screen === "email") {
                         }
                       }}
                     >
-                      Delete
+                      {t("facMgmt.delete")}
                     </button>
                   </div>
                 );
@@ -2955,11 +3240,12 @@ if (screen === "email") {
           </div>
 
         </section>
+        </div>
 
 
         {/* QUICK ACTIONS */}
 
-        <section className="worker-quick">
+        <section className="worker-quick dashboard-section-panel">
 
           <div>
             <span className="worker-label">
@@ -2973,210 +3259,71 @@ if (screen === "email") {
           <div className="quick-buttons">
 
             <button
-              onClick={() =>
-                setWorkerActionPanel(
-                  workerActionPanel === "facility" ? "" : "facility"
-                )
-              }
+              type="button"
+              onClick={() => {
+                setWorkerActionPanel("facility");
+                setWorkerView("facilities");
+              }}
             >
               <span><FacilityIcon size={16} /></span>
-              Add Facility
+              {t("workerExtra.quickAddFacility")}
             </button>
 
             <button
-              onClick={() =>
-                setWorkerActionPanel(
-                  workerActionPanel === "camp" ? "" : "camp"
-                )
-              }
+              type="button"
+              onClick={() => {
+                setWorkerActionPanel("camp");
+                setWorkerView("camps");
+              }}
             >
               <span><CampIcon size={16} /></span>
-              Create Health Camp
+              {t("workerExtra.quickCreateCamp")}
             </button>
 
-            <button onClick={() => setScreen("facilities")}>
+            <button
+              type="button"
+              onClick={() => {
+                setWorkerActionPanel("");
+                setWorkerView("facilities");
+              }}
+            >
               <span><FacilityIcon size={16} /></span>
-              Manage Facilities
+              {t("workerExtra.quickManageFacilities")}
             </button>
 
-            <button onClick={() => loadLiveData()}>
+            <button type="button" onClick={() => loadLiveData()}>
               <span><OverviewIcon size={16} /></span>
-              Refresh Live Data
+              {t("workerExtra.quickRefresh")}
             </button>
 
           </div>
-
-          {workerActionPanel === "facility" && (
-            <form
-              id="worker-sec-facility-form"
-              className="inline-crud-form"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  const res = await createFacility(facilityForm);
-                  setMessage(res.message || "Facility added.");
-                  setFacilityForm({
-                    name: "",
-                    location: "",
-                    type: "PHC",
-                    phone: "",
-                    status: "Available",
-                    services: "",
-                    hours: "",
-                  });
-                  setWorkerActionPanel("");
-                  await loadLiveData({ silent: true });
-                } catch (err) {
-                  setMessage(err.message);
-                }
-              }}
-            >
-              <h3>Add Healthcare Facility</h3>
-              <div className="crud-grid">
-                <input
-                  className="auth-input"
-                  placeholder="Facility Name *"
-                  value={facilityForm.name}
-                  onChange={(e) =>
-                    setFacilityForm({ ...facilityForm, name: e.target.value })
-                  }
-                  required
-                />
-                <input
-                  className="auth-input"
-                  placeholder="Location / Area *"
-                  value={facilityForm.location}
-                  onChange={(e) =>
-                    setFacilityForm({ ...facilityForm, location: e.target.value })
-                  }
-                  required
-                />
-                <select
-                  className="auth-input"
-                  value={facilityForm.type}
-                  onChange={(e) =>
-                    setFacilityForm({ ...facilityForm, type: e.target.value })
-                  }
-                >
-                  <option value="PHC">PHC</option>
-                  <option value="Hospital">Hospital</option>
-                  <option value="CHC">CHC</option>
-                  <option value="Clinic">Clinic</option>
-                </select>
-                <input
-                  className="auth-input"
-                  placeholder="Phone Number *"
-                  value={facilityForm.phone}
-                  onChange={(e) =>
-                    setFacilityForm({ ...facilityForm, phone: e.target.value })
-                  }
-                  required
-                />
-                <input
-                  className="auth-input"
-                  placeholder="Services (e.g. Primary Care)"
-                  value={facilityForm.services}
-                  onChange={(e) =>
-                    setFacilityForm({ ...facilityForm, services: e.target.value })
-                  }
-                />
-                <input
-                  className="auth-input"
-                  placeholder="Hours (e.g. 9:00 AM - 5:00 PM)"
-                  value={facilityForm.hours}
-                  onChange={(e) =>
-                    setFacilityForm({ ...facilityForm, hours: e.target.value })
-                  }
-                />
-              </div>
-              <button type="submit" className="primary-button">
-                Save Facility →
-              </button>
-            </form>
-          )}
-
-          {workerActionPanel === "camp" && (
-            <form
-              className="inline-crud-form"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                try {
-                  const res = await createCamp(campForm);
-                  setMessage(res.message || "Health camp created.");
-                  setCampForm({
-                    title: "",
-                    location: "",
-                    date: "",
-                    time: "",
-                    description: "",
-                    capacity: "",
-                  });
-                  setWorkerActionPanel("");
-                  await loadLiveData({ silent: true });
-                } catch (err) {
-                  setMessage(err.message);
-                }
-              }}
-            >
-              <h3>Create Health Camp</h3>
-              <div className="crud-grid">
-                <input
-                  className="auth-input"
-                  placeholder="Camp Title *"
-                  value={campForm.title}
-                  onChange={(e) =>
-                    setCampForm({ ...campForm, title: e.target.value })
-                  }
-                  required
-                />
-                <input
-                  className="auth-input"
-                  placeholder="Location *"
-                  value={campForm.location}
-                  onChange={(e) =>
-                    setCampForm({ ...campForm, location: e.target.value })
-                  }
-                  required
-                />
-                <input
-                  className="auth-input"
-                  type="date"
-                  value={campForm.date}
-                  onChange={(e) =>
-                    setCampForm({ ...campForm, date: e.target.value })
-                  }
-                  required
-                />
-                <input
-                  className="auth-input"
-                  placeholder="Time (e.g. 9:00 AM) *"
-                  value={campForm.time}
-                  onChange={(e) =>
-                    setCampForm({ ...campForm, time: e.target.value })
-                  }
-                  required
-                />
-                <input
-                  className="auth-input"
-                  type="number"
-                  min="1"
-                  placeholder="Capacity (optional)"
-                  value={campForm.capacity}
-                  onChange={(e) =>
-                    setCampForm({ ...campForm, capacity: e.target.value })
-                  }
-                />
-              </div>
-              <button type="submit" className="primary-button">
-                Schedule Camp →
-              </button>
-            </form>
-          )}
 
         </section>
 
         {workerView !== "overview" && (
           <section className="dedicated-feature-stage">
+            {workerView === "facilities" && (
+              <FacilityManagementPanel
+                role="worker"
+                facilities={facilities}
+                loading={dataLoading}
+                error={dataError}
+                defaultShowForm={workerActionPanel === "facility"}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
+            {workerView === "camps" && (
+              <HealthCampManagementPanel
+                camps={campsList}
+                facilities={facilities}
+                loading={dataLoading}
+                error={dataError}
+                defaultShowForm={workerActionPanel === "camp"}
+                onRefresh={() => loadLiveData({ silent: true })}
+                onNotify={(msg) => setMessage(msg)}
+              />
+            )}
             {workerView === "appointments" && (
               <AppointmentsSection
                 role="worker"
@@ -3278,7 +3425,7 @@ if (screen === "email") {
           NAVBAR
       ========================= */}
 
-      <nav className="member-navbar" aria-label="Member navigation">
+      <nav className="member-navbar" aria-label={t("nav.memberPortal")}>
 
         <div className="member-brand">
 
@@ -3288,7 +3435,7 @@ if (screen === "email") {
 
           <div>
             <strong>Swasthya</strong>
-            <span>Member</span>
+            <span>{t("common.member")}</span>
           </div>
 
         </div>
@@ -3296,39 +3443,47 @@ if (screen === "email") {
 
         <div className="member-nav-links">
 
-          <button className="member-nav-active" onClick={() => setMemberView("overview")}>
+          <button
+            type="button"
+            className={memberView === "overview" ? "member-nav-active" : ""}
+            onClick={() => setMemberView("overview")}
+          >
             <OverviewIcon />
-            <span>Home</span>
+            <span>{t("nav.home")}</span>
           </button>
 
           <button
-            onClick={() =>
-              setScreen("facilities")
-            }
+            type="button"
+            onClick={() => setScreen("facilities")}
           >
             <FacilityIcon />
-            <span>Facilities</span>
+            <span>{t("nav.facilities")}</span>
           </button>
 
           <button
-            onClick={() =>
-              setMemberView("camps")
-            }
+            type="button"
+            className={memberView === "camps" ? "member-nav-active" : ""}
+            onClick={() => setMemberView("camps")}
           >
             <CampIcon />
-            <span>Health Camps</span>
+            <span>{t("nav.camps")}</span>
           </button>
 
           <button
-            onClick={() =>
-              setMemberView("timeline")
+            type="button"
+            className={
+              memberView !== "overview" && memberView !== "camps"
+                ? "member-nav-active"
+                : ""
             }
+            onClick={() => setMemberView("timeline")}
           >
             <ReportIcon />
-            <span>My Health</span>
+            <span>{t("nav.myHealth")}</span>
           </button>
 
           <button
+            type="button"
             className="nav-link-ai"
             onClick={() => {
               setScreen("swasthya-ai");
@@ -3336,7 +3491,7 @@ if (screen === "email") {
             }}
           >
             <AiSparkIcon />
-            <span>Swasthya AI</span>
+            <span>{t("nav.swasthyaAi")}</span>
           </button>
 
         </div>
@@ -3344,11 +3499,13 @@ if (screen === "email") {
 
         <div className="member-nav-actions">
 
+          <LanguageSelector compact />
+
           <button
             className="member-notification"
             onClick={() => setShowNotifications((prev) => !prev)}
-            title="Notifications"
-            aria-label="Notifications"
+            title={t("nav.notifications")}
+            aria-label={t("nav.notifications")}
           >
             <BellIcon />
             {unreadCount > 0 && <span className="sc-notif-count">{unreadCount}</span>}
@@ -3360,17 +3517,51 @@ if (screen === "email") {
             className="member-logout"
             onClick={signOut}
           >
-            Logout →
+            {t("nav.signOut")} →
           </TactileButton>
+
+          <MobileMenuButton
+            open={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          />
 
         </div>
 
       </nav>
 
+      <MobileNavDrawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        title={t("nav.memberPortal")}
+        items={[
+          { id: "overview", label: t("nav.home"), icon: <OverviewIcon />, active: memberView === "overview", onClick: () => setMemberView("overview") },
+          { id: "appointments", label: t("nav.appointments"), active: memberView === "appointments", onClick: () => setMemberView("appointments") },
+          { id: "camps", label: t("nav.camps"), icon: <CampIcon />, active: memberView === "camps", onClick: () => setMemberView("camps") },
+          { id: "timeline", label: t("nav.timeline"), active: memberView === "timeline", onClick: () => setMemberView("timeline") },
+          { id: "reminders", label: t("nav.reminders"), active: memberView === "reminders", onClick: () => setMemberView("reminders") },
+          { id: "feedback", label: t("nav.feedback"), active: memberView === "feedback", onClick: () => setMemberView("feedback") },
+          { id: "family", label: t("nav.family"), active: memberView === "family", onClick: () => setMemberView("family") },
+          { id: "emergency", label: t("nav.emergency"), active: memberView === "emergency", onClick: () => setMemberView("emergency") },
+          { id: "education", label: t("nav.education"), active: memberView === "education", onClick: () => setMemberView("education") },
+          { id: "awareness", label: t("nav.awareness"), active: memberView === "awareness", onClick: () => setMemberView("awareness") },
+          { id: "vault", label: t("nav.vault"), active: memberView === "vault", onClick: () => setMemberView("vault") },
+          { id: "facilities", label: t("nav.facilities"), icon: <FacilityIcon />, active: false, onClick: () => setScreen("facilities") },
+          { id: "ai", label: t("nav.swasthyaAi"), icon: <AiSparkIcon />, active: false, onClick: () => { setScreen("swasthya-ai"); setMessage(""); } },
+        ]}
+        footer={
+          <div className="mobile-drawer-footer-actions">
+            <LanguageSelector />
+            <TactileButton variant="secondary" size="sm" onClick={signOut}>
+              {t("nav.signOut")} →
+            </TactileButton>
+          </div>
+        }
+      />
+
       {showNotifications && (
         <div className="notifications-drawer">
           <div className="notifications-drawer-head">
-            <strong>Notifications</strong>
+            <strong>{t("nav.notifications")}</strong>
             <button type="button" onClick={() => setShowNotifications(false)}>
               ×
             </button>
@@ -3415,16 +3606,15 @@ if (screen === "email") {
           <div>
 
             <span className="member-label">
-              COMMUNITY MEMBER PORTAL
+              {t("member.eyebrow")}
             </span>
 
             <h1>
-              Welcome, <span>{userProfile?.name || "Member"}</span>
+              {t("member.welcome", { name: userProfile?.name || t("common.member") })}
             </h1>
 
             <p>
-              Find healthcare services, discover health
-              camps and keep track of your health information.
+              {t("member.subtitle")}
             </p>
 
           </div>
@@ -3432,7 +3622,11 @@ if (screen === "email") {
 
           <div className="member-status">
             <span></span>
-            {systemStatus === "offline" ? "Backend Offline" : systemStatus === "demo" ? "Demo Mode Active" : "Account Active"}
+            {systemStatus === "offline"
+              ? t("common.backendOffline")
+              : systemStatus === "demo"
+                ? t("common.demoMode")
+                : t("common.liveConnected")}
           </div>
 
         </section>
@@ -3470,6 +3664,12 @@ if (screen === "email") {
               document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
             onNavigate={(id) => {
+              if (id === "facilities" || id === "report-concern" || id === "swasthya-ai") {
+                setScreen(id);
+                setMessage("");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+                return;
+              }
               setMemberView(id);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
@@ -3484,20 +3684,20 @@ if (screen === "email") {
                 loadLiveData({ silent: true });
               }}
             >
-              ← Back to Dashboard Overview
+              ← {t("common.backToDashboard")}
             </button>
             <div className="feature-switcher-pills">
               {[
-                { id: "appointments", label: "Appointments" },
-                { id: "camps", label: "Health Camps" },
-                { id: "timeline", label: "Timeline" },
-                { id: "reminders", label: "Reminders" },
-                { id: "feedback", label: "Feedback" },
-                { id: "family", label: "Family Profiles" },
-                { id: "emergency", label: "Emergency" },
-                { id: "education", label: "Health Library" },
-                { id: "awareness", label: "Awareness" },
-                { id: "vault", label: "Document Vault" },
+                { id: "appointments", label: t("nav.appointments") },
+                { id: "camps", label: t("nav.camps") },
+                { id: "timeline", label: t("nav.timeline") },
+                { id: "reminders", label: t("nav.reminders") },
+                { id: "feedback", label: t("nav.feedback") },
+                { id: "family", label: t("nav.family") },
+                { id: "emergency", label: t("nav.emergency") },
+                { id: "education", label: t("nav.education") },
+                { id: "awareness", label: t("nav.awareness") },
+                { id: "vault", label: t("nav.vault") },
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -3517,7 +3717,15 @@ if (screen === "email") {
             STATISTICS
         ========================= */}
 
-        <section className="member-stats" id="member-overview-stats">
+        <div className="dashboard-section-panel">
+          <div className="section-panel-header">
+            <span className="section-panel-icon" aria-hidden="true">📊</span>
+            <div>
+              <h3>{t("memberExtra.analyticsTitle")}</h3>
+              <p>{t("memberExtra.analyticsDesc")}</p>
+            </div>
+          </div>
+          <section className="member-stats" id="member-overview-stats">
 
           <div className="member-stat-card">
 
@@ -3569,12 +3777,12 @@ if (screen === "email") {
 
             <div>
 
-              <span>My Reports</span>
+              <span>My Health Concerns</span>
 
               <strong>{dashboardStats?.statistics?.myReportsCount ?? 0}</strong>
 
               <small>
-                Submitted reports
+                Submitted concerns
               </small>
 
             </div>
@@ -3603,13 +3811,22 @@ if (screen === "email") {
           </div>
 
         </section>
+        </div>
 
 
         {/* =========================
             MAIN GRID
         ========================= */}
 
-        <section className="member-content-grid">
+        <div className="dashboard-section-panel">
+          <div className="section-panel-header">
+            <span className="section-panel-icon" aria-hidden="true">❤️</span>
+            <div>
+              <h3>{t("memberExtra.personalTitle")}</h3>
+              <p>{t("memberExtra.personalDesc")}</p>
+            </div>
+          </div>
+          <section className="member-content-grid">
 
 
           {/* MY HEALTH */}
@@ -3708,7 +3925,7 @@ if (screen === "email") {
                 </div>
 
                 <span>
-                  Reports
+                  Submitted Concerns
                 </span>
 
                 <strong>
@@ -3839,25 +4056,25 @@ if (screen === "email") {
 
             <button
               className="member-action"
-              onClick={() =>
-                setMemberActionPanel(
-                  memberActionPanel === "report" ? "" : "report"
-                )
-              }
+              onClick={() => {
+                setMessage("");
+                setScreen("report-concern");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
             >
 
               <div className="member-action-icon">
-                📋
+                <ReportIcon size={18} />
               </div>
 
               <div>
 
                 <strong>
-                  Submit Health Report
+                  Report Health Concerns
                 </strong>
 
                 <small>
-                  Report a community health concern
+                  Submit a community or personal health concern
                 </small>
 
               </div>
@@ -3903,62 +4120,7 @@ if (screen === "email") {
           </div>
 
         </section>
-
-        {memberActionPanel === "report" && (
-          <form
-            className="inline-crud-form"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                const res = await createReport(reportForm);
-                setMessage(res.message || "Report submitted.");
-                setReportForm({
-                  title: "",
-                  location: "",
-                  category: "concern",
-                  description: "",
-                });
-                setMemberActionPanel("");
-                await loadLiveData({ silent: true });
-              } catch (err) {
-                setMessage(err.message);
-              }
-            }}
-          >
-            <h3>Submit Community Health Report</h3>
-            <div className="crud-grid">
-              <input
-                className="auth-input"
-                placeholder="Concern Title *"
-                value={reportForm.title}
-                onChange={(e) =>
-                  setReportForm({ ...reportForm, title: e.target.value })
-                }
-                required
-              />
-              <input
-                className="auth-input"
-                placeholder="Area / Location *"
-                value={reportForm.location}
-                onChange={(e) =>
-                  setReportForm({ ...reportForm, location: e.target.value })
-                }
-                required
-              />
-              <input
-                className="auth-input"
-                placeholder="Description"
-                value={reportForm.description}
-                onChange={(e) =>
-                  setReportForm({ ...reportForm, description: e.target.value })
-                }
-              />
-            </div>
-            <button type="submit" className="primary-button">
-              Submit Report →
-            </button>
-          </form>
-        )}
+        </div>
 
         {memberActionPanel === "record" && (
           <form
@@ -4020,7 +4182,15 @@ if (screen === "email") {
 
 
         {memberView === "overview" ? (
-          <section className="member-recent-summary-grid" id="member-recent-activity">
+          <div className="dashboard-section-panel">
+            <div className="section-panel-header">
+              <span className="section-panel-icon" aria-hidden="true">📅</span>
+              <div>
+                <h3>{t("memberExtra.activityTitle")}</h3>
+                <p>{t("memberExtra.activityDesc")}</p>
+              </div>
+            </div>
+            <section className="member-recent-summary-grid" id="member-recent-activity">
             <div className="summary-digest-card">
               <div className="summary-digest-head">
                 <h3>Recent Health Activity</h3>
@@ -4093,7 +4263,144 @@ if (screen === "email") {
                 </ul>
               )}
             </div>
+
+            <div className="summary-digest-card">
+              <div className="summary-digest-head">
+                <h3>My Health Concerns</h3>
+                <button
+                  type="button"
+                  className="community-btn-ghost"
+                  onClick={() => {
+                    setMessage("");
+                    setScreen("report-concern");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
+                  + Report Concern
+                </button>
+              </div>
+              {reports.length === 0 ? (
+                <p className="community-hint-text">
+                  No health concerns submitted yet.
+                </p>
+              ) : (
+                <ul className="summary-digest-list">
+                  {reports.slice(0, 4).map((rep) => (
+                    <li key={rep.id}>
+                      <strong>{rep.title}</strong>
+                      <span>
+                        {rep.location}
+                        {rep.category ? ` • ${rep.category.replace("_", " ")}` : ""}
+                        {` • ${rep.status === "new" ? "Pending" : rep.status === "reviewed" ? "Under Review" : rep.status === "resolved" ? "Resolved" : rep.status}`}
+                        {rep.createdAt ? ` • ${formatRelativeOrDate(rep.createdAt)}` : ""}
+                      </span>
+                      {rep.workerNote && (
+                        <small style={{ display: "block", color: "#bdbdbd" }}>
+                          Worker Note: {rep.workerNote}
+                        </small>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="summary-digest-card">
+              <div className="summary-digest-head">
+                <h3>Healthcare Facilities</h3>
+                <button
+                  type="button"
+                  className="community-btn-ghost"
+                  onClick={() => setScreen("facilities")}
+                >
+                  Explore Facilities →
+                </button>
+              </div>
+              {facilities.length === 0 ? (
+                <p className="community-hint-text">
+                  No healthcare facilities registered yet.
+                </p>
+              ) : (
+                <ul className="summary-digest-list">
+                  {facilities.slice(0, 3).map((fac) => (
+                    <li key={fac.id}>
+                      <strong>{fac.name}</strong>
+                      <span>
+                        {fac.type} • {fac.location} • {fac.status || "Available"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="summary-digest-card">
+              <div className="summary-digest-head">
+                <h3>Upcoming Health Camps</h3>
+                <button
+                  type="button"
+                  className="community-btn-ghost"
+                  onClick={() => setMemberView("camps")}
+                >
+                  Explore Camps →
+                </button>
+              </div>
+              {campsList.filter((c) => c.status !== "cancelled" && c.status !== "completed").length === 0 ? (
+                <p className="community-hint-text">
+                  No upcoming health camps scheduled yet.
+                </p>
+              ) : (
+                <ul className="summary-digest-list">
+                  {campsList
+                    .filter((c) => c.status !== "cancelled" && c.status !== "completed")
+                    .slice(0, 3)
+                    .map((camp) => (
+                      <li key={camp.id}>
+                        <strong>{camp.title}</strong>
+                        <span>
+                          {camp.location} • {camp.date} ({camp.time})
+                          {typeof camp.availableSpots === "number"
+                            ? ` • ${camp.availableSpots} spots left`
+                            : camp.status
+                              ? ` • ${camp.status}`
+                              : ""}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="summary-digest-card">
+              <div className="summary-digest-head">
+                <h3>Health Updates &amp; Awareness</h3>
+                <button
+                  type="button"
+                  className="community-btn-ghost"
+                  onClick={() => setMemberView("awareness")}
+                >
+                  View Updates →
+                </button>
+              </div>
+              {awarenessCampaigns.length === 0 ? (
+                <p className="community-hint-text">
+                  No health updates or awareness campaigns published yet.
+                </p>
+              ) : (
+                <ul className="summary-digest-list">
+                  {awarenessCampaigns.slice(0, 3).map((cmp) => (
+                    <li key={cmp.id}>
+                      <strong>{cmp.title}</strong>
+                      <span>
+                        {cmp.category} • {cmp.venue} • {cmp.startDate}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
+          </div>
         ) : (
           <section className="dedicated-feature-stage">
             {memberView === "appointments" && (
@@ -4211,7 +4518,7 @@ if (screen === "email") {
             EXPLORE
         ========================= */}
 
-        <section className="member-explore">
+        <section className="member-explore dashboard-section-panel">
 
           <div>
 
@@ -4295,21 +4602,21 @@ if (screen === "email") {
 
 
             <button
-              onClick={() =>
-                setMessage(
-                  "My Reports module selected."
-                )
-              }
+              onClick={() => {
+                setMessage("");
+                setScreen("report-concern");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
             >
 
               <span><ReportIcon size={18} /></span>
 
               <strong>
-                My Reports
+                Report Health Concerns
               </strong>
 
               <small>
-                Track your health reports
+                Submit and track health concerns
               </small>
 
             </button>

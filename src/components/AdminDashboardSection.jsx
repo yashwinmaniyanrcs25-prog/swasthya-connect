@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import TactileButton from "./ui/TactileButton";
+import FacilityManagementPanel from "./FacilityManagementPanel.jsx";
+import HealthCampManagementPanel from "./HealthCampManagementPanel.jsx";
+import AppointmentsSection from "./AppointmentsSection.jsx";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   createAdminCampaign,
   createAdminEducation,
@@ -9,22 +13,15 @@ import {
   fetchAdminFacilities,
   fetchAdminOverview,
   fetchAdminUsers,
+  fetchAppointments,
+  fetchCamps,
+  fetchReports,
   reviewAdminWorker,
   updateAdminCampaign,
   updateAdminEducation,
   updateAdminUserStatus,
-  verifyAdminFacility,
+  updateReportStatus,
 } from "../services/dashboardApi";
-
-const ADMIN_TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "users", label: "User Management" },
-  { id: "workers", label: "Worker Approvals" },
-  { id: "facilities", label: "Facility Verification" },
-  { id: "education", label: "Education Content" },
-  { id: "campaigns", label: "Community Campaigns" },
-  { id: "audit", label: "Audit Logs" },
-];
 
 const CAMPAIGN_CATEGORIES = [
   "General Health Awareness",
@@ -39,14 +36,14 @@ const CAMPAIGN_CATEGORIES = [
   "Community Health Camps",
 ];
 
-function BreakdownBars({ title, data = {} }) {
+function BreakdownBars({ title, data = {}, emptyLabel }) {
   const entries = Object.entries(data);
   const max = entries.reduce((acc, [, v]) => Math.max(acc, v), 0) || 1;
   return (
     <div className="community-form-card">
       <h4 className="community-item-title">{title}</h4>
       {entries.length === 0 ? (
-        <p className="community-hint-text">No records available yet.</p>
+        <p className="community-hint-text">{emptyLabel}</p>
       ) : (
         <div className="admin-bars-list">
           {entries.map(([label, count]) => (
@@ -69,7 +66,8 @@ function BreakdownBars({ title, data = {} }) {
   );
 }
 
-export default function AdminDashboardSection({ onNotify }) {
+export default function AdminDashboardSection({ onNotify, onGlobalRefresh }) {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState("overview");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -80,14 +78,16 @@ export default function AdminDashboardSection({ onNotify }) {
   const [userSearch, setUserSearch] = useState("");
   const [userRoleFilter, setUserRoleFilter] = useState("all");
   const [facilities, setFacilities] = useState([]);
+  const [camps, setCamps] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [reports, setReports] = useState([]);
   const [articles, setArticles] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
 
-  const [rejectTarget, setRejectTarget] = useState(null); // { type: 'worker' | 'facility', id }
+  const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  // New Article Form
   const [eduForm, setEduForm] = useState({
     category: "General Health",
     sourceOrganization: "Ministry of Health and Family Welfare (MoHFW), India",
@@ -101,7 +101,6 @@ export default function AdminDashboardSection({ onNotify }) {
     status: "draft",
   });
 
-  // New Campaign Form
   const [campForm, setCampForm] = useState({
     title: "",
     description: "",
@@ -120,10 +119,13 @@ export default function AdminDashboardSection({ onNotify }) {
     setLoading(true);
     setError("");
     try {
-      const [ov, us, fac, edu, camp, logs] = await Promise.all([
+      const [ov, us, fac, cmp, apt, rep, edu, camp, logs] = await Promise.all([
         fetchAdminOverview(),
         fetchAdminUsers(),
         fetchAdminFacilities(),
+        fetchCamps(),
+        fetchAppointments(),
+        fetchReports(),
         fetchAdminEducation(),
         fetchAdminCampaigns(),
         fetchAdminAuditLogs(),
@@ -131,6 +133,9 @@ export default function AdminDashboardSection({ onNotify }) {
       setOverview(ov);
       setUsers(us.users || []);
       setFacilities(fac.facilities || []);
+      setCamps(cmp.camps || []);
+      setAppointments(apt.appointments || []);
+      setReports(rep.reports || []);
       setArticles(edu.articles || []);
       setCampaigns(camp.campaigns || []);
       setAuditLogs(logs.logs || []);
@@ -145,13 +150,18 @@ export default function AdminDashboardSection({ onNotify }) {
     loadAdminData();
   }, [loadAdminData]);
 
+  const refreshAll = async () => {
+    await loadAdminData();
+    await onGlobalRefresh?.();
+  };
+
   const handleToggleUserStatus = async (user) => {
     const nextStatus = user.accountStatus === "deactivated" ? "active" : "deactivated";
     setBusyId(user.id);
     try {
       const res = await updateAdminUserStatus(user.id, nextStatus);
       onNotify?.(res.message);
-      await loadAdminData();
+      await refreshAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -166,7 +176,7 @@ export default function AdminDashboardSection({ onNotify }) {
       setRejectTarget(null);
       setRejectReason("");
       onNotify?.(res.message);
-      await loadAdminData();
+      await refreshAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -174,14 +184,12 @@ export default function AdminDashboardSection({ onNotify }) {
     }
   };
 
-  const handleFacilityDecision = async (id, payload) => {
+  const handleConcernStatus = async (id, status) => {
     setBusyId(id);
     try {
-      const res = await verifyAdminFacility(id, payload);
-      setRejectTarget(null);
-      setRejectReason("");
+      const res = await updateReportStatus(id, { status });
       onNotify?.(res.message);
-      await loadAdminData();
+      await refreshAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -222,7 +230,7 @@ export default function AdminDashboardSection({ onNotify }) {
         titleTa: "",
         bodyTa: "",
       });
-      await loadAdminData();
+      await refreshAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -235,7 +243,7 @@ export default function AdminDashboardSection({ onNotify }) {
     try {
       const res = await updateAdminEducation(id, { status });
       onNotify?.(res.message);
-      await loadAdminData();
+      await refreshAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -262,7 +270,7 @@ export default function AdminDashboardSection({ onNotify }) {
         address: "",
         capacity: "",
       });
-      await loadAdminData();
+      await refreshAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -275,7 +283,7 @@ export default function AdminDashboardSection({ onNotify }) {
     try {
       const res = await updateAdminCampaign(id, { status });
       onNotify?.(res.message);
-      await loadAdminData();
+      await refreshAll();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -294,62 +302,123 @@ export default function AdminDashboardSection({ onNotify }) {
     return true;
   });
 
+  const tabLabels = {
+    overview: t("admin.tabOverview"),
+    users: t("admin.tabUsers"),
+    workers: t("admin.tabApprovals"),
+    facilities: t("admin.tabFacilities"),
+    camps: t("adminExtra.tabCamps"),
+    appointments: t("adminExtra.tabAppointments"),
+    concerns: t("adminExtra.tabConcerns"),
+    education: t("admin.tabEducation"),
+    campaigns: t("admin.tabCampaigns"),
+    audit: t("admin.tabAudit"),
+  };
+
   return (
     <div className="community-section-block admin-shell-block">
       <div className="community-section-header">
         <div>
-          <span className="sc-kicker">ADMINISTRATOR PORTAL</span>
-          <h3 className="sc-display-title admin-main-title">SwasthyaConnect Admin Dashboard</h3>
-          <p className="community-section-subtitle">
-            Platform governance, worker &amp; facility verification, health education publishing,
-            awareness campaigns, and audit logs.
-          </p>
+          <span className="sc-kicker">{t("adminExtra.portalLabel")}</span>
+          <h3 className="sc-display-title admin-main-title">{t("adminExtra.dashboardTitle")}</h3>
+          <p className="community-section-subtitle">{t("admin.subtitle")}</p>
         </div>
-        <TactileButton variant="secondary" size="sm" onClick={loadAdminData}>
-          Refresh Data
+        <TactileButton variant="secondary" size="sm" onClick={refreshAll}>
+          {t("common.refreshData")}
         </TactileButton>
       </div>
 
-      <div className="community-filter-pills" role="tablist" aria-label="Admin sections">
-        {ADMIN_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`community-filter-pill ${activeTab === t.id ? "active" : ""}`}
-            onClick={() => setActiveTab(t.id)}
-          >
-            {t.label}
-          </button>
+      <div className="admin-grouped-tabs" role="tablist" aria-label={t("admin.title")}>
+        {[
+          { group: t("simpleUi.adminGroupOverview"), tabs: ["overview"] },
+          { group: t("simpleUi.adminGroupPeople"), tabs: ["users", "workers"] },
+          { group: t("simpleUi.adminGroupServices"), tabs: ["facilities", "camps", "appointments", "concerns"] },
+          { group: t("simpleUi.adminGroupContent"), tabs: ["education", "campaigns", "audit"] },
+        ].map((grp) => (
+          <div key={grp.group} className="admin-tab-group">
+            <span className="admin-tab-group-label">{grp.group}</span>
+            <div className="admin-tab-group-pills">
+              {grp.tabs.map((tabId) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tabId}
+                  className={`community-filter-pill ${activeTab === tabId ? "active" : ""}`}
+                  onClick={() => setActiveTab(tabId)}
+                >
+                  {tabLabels[tabId]}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
 
       {error && <p className="community-error-text">{error}</p>}
 
       {loading ? (
-        <div className="community-empty-state">Loading administrator console...</div>
+        <div className="community-empty-state">{t("adminExtra.loading")}</div>
       ) : activeTab === "overview" ? (
         <div className="admin-overview-wrap">
+          <div className="simple-quick-grid is-four">
+            <button type="button" className="simple-quick-card is-primary" onClick={() => setActiveTab("facilities")}>
+              <div className="simple-quick-card-head">
+                <strong>{t("simpleUi.adminQaFacilities")}</strong>
+                <span className="hub-badge">{metrics.activeFacilities ?? metrics.totalFacilities ?? 0}</span>
+              </div>
+              <p>{t("facMgmt.subtitle")}</p>
+            </button>
+            <button type="button" className="simple-quick-card" onClick={() => setActiveTab("camps")}>
+              <div className="simple-quick-card-head">
+                <strong>{t("simpleUi.adminQaCamps")}</strong>
+                <span className="hub-badge">{metrics.totalCamps ?? 0}</span>
+              </div>
+              <p>{t("campMgmt.subtitle")}</p>
+            </button>
+            <button type="button" className="simple-quick-card" onClick={() => setActiveTab("appointments")}>
+              <div className="simple-quick-card-head">
+                <strong>{t("simpleUi.adminQaAppointments")}</strong>
+                <span className={`hub-badge ${(metrics.pendingAppointments ?? 0) > 0 ? "tone-warn" : ""}`}>
+                  {metrics.pendingAppointments ?? 0}
+                </span>
+              </div>
+              <p>{t("appointments.subtitle")}</p>
+            </button>
+            <button type="button" className="simple-quick-card" onClick={() => setActiveTab("concerns")}>
+              <div className="simple-quick-card-head">
+                <strong>{t("simpleUi.adminQaConcerns")}</strong>
+                <span className="hub-badge">{metrics.pendingHealthConcerns ?? 0}</span>
+              </div>
+              <p>{t("adminExtra.mPendingModeration")}: {metrics.pendingModeration ?? 0}</p>
+            </button>
+          </div>
           <div className="admin-metrics-grid">
-            <div className="community-mini-stat"><span>Members</span><strong>{metrics.totalMembers ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Active Workers</span><strong>{metrics.activeWorkers ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Pending Workers</span><strong>{metrics.pendingWorkers ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Managed Facilities</span><strong>{metrics.totalFacilities ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Verified Facilities</span><strong>{metrics.verifiedFacilities ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Pending Appointments</span><strong>{metrics.pendingAppointments ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Unresolved Complaints</span><strong>{metrics.unresolvedComplaints ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Published Articles</span><strong>{metrics.publishedEducationArticles ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Published Campaigns</span><strong>{metrics.publishedCampaigns ?? 0}</strong></div>
-            <div className="community-mini-stat"><span>Campaign Sign-ups</span><strong>{metrics.totalCampaignRegistrations ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mMembers")}</span><strong>{metrics.totalMembers ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mWorkers")}</span><strong>{metrics.activeWorkers ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mPendingWorkers")}</span><strong>{metrics.pendingWorkers ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mActiveFacilities")}</span><strong>{metrics.activeFacilities ?? metrics.totalFacilities ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mVerifiedFacilities")}</span><strong>{metrics.verifiedFacilities ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mTotalCamps")}</span><strong>{metrics.totalCamps ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mPendingAppts")}</span><strong>{metrics.pendingAppointments ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mTotalConcerns")}</span><strong>{metrics.totalHealthConcerns ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mPendingModeration")}</span><strong>{metrics.pendingModeration ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mUnresolvedComplaints")}</span><strong>{metrics.unresolvedComplaints ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mPublishedArticles")}</span><strong>{metrics.publishedEducationArticles ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mPublishedCampaigns")}</span><strong>{metrics.publishedCampaigns ?? 0}</strong></div>
+            <div className="community-mini-stat"><span>{t("adminExtra.mCampaignSignups")}</span><strong>{metrics.totalCampaignRegistrations ?? 0}</strong></div>
           </div>
 
           <div className="emergency-grid-two">
             <BreakdownBars
-              title="Healthcare Facilities by Type"
+              title={t("adminExtra.chartFacilities")}
               data={overview?.breakdowns?.facilityByType}
+              emptyLabel={t("adminExtra.noRecords")}
             />
             <BreakdownBars
-              title="Appointments by Status"
+              title={t("adminExtra.chartAppointments")}
               data={overview?.breakdowns?.appointmentsByStatus}
+              emptyLabel={t("adminExtra.noRecords")}
             />
           </div>
         </div>
@@ -359,7 +428,7 @@ export default function AdminDashboardSection({ onNotify }) {
             <input
               type="text"
               className="community-input"
-              placeholder="Search users by name or email..."
+              placeholder={t("adminExtra.searchUsers")}
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
             />
@@ -368,10 +437,10 @@ export default function AdminDashboardSection({ onNotify }) {
               value={userRoleFilter}
               onChange={(e) => setUserRoleFilter(e.target.value)}
             >
-              <option value="all">All Roles</option>
-              <option value="member">Members</option>
-              <option value="worker">Workers</option>
-              <option value="admin">Admins</option>
+              <option value="all">{t("adminExtra.allRoles")}</option>
+              <option value="member">{t("adminExtra.roleMembers")}</option>
+              <option value="worker">{t("adminExtra.roleWorkers")}</option>
+              <option value="admin">{t("adminExtra.roleAdmins")}</option>
             </select>
           </div>
           <div className="community-cards-list">
@@ -381,7 +450,7 @@ export default function AdminDashboardSection({ onNotify }) {
                   <div>
                     <h4 className="community-item-title">{u.name || u.email}</h4>
                     <p className="community-item-meta">
-                      {u.email} • Role: <strong>{u.role}</strong>
+                      {u.email} • {u.role}
                     </p>
                   </div>
                   <span
@@ -389,7 +458,9 @@ export default function AdminDashboardSection({ onNotify }) {
                       u.accountStatus === "deactivated" ? "status-rejected" : "status-completed"
                     }`}
                   >
-                    {u.accountStatus}
+                    {u.accountStatus === "deactivated"
+                      ? t("adminExtra.deactivated")
+                      : t("adminExtra.active")}
                   </span>
                 </div>
                 {u.role !== "admin" && (
@@ -404,7 +475,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       disabled={busyId === u.id}
                       onClick={() => handleToggleUserStatus(u)}
                     >
-                      {u.accountStatus === "deactivated" ? "Activate Account" : "Deactivate"}
+                      {u.accountStatus === "deactivated" ? t("admin.activate") : t("admin.suspend")}
                     </button>
                   </div>
                 )}
@@ -415,7 +486,7 @@ export default function AdminDashboardSection({ onNotify }) {
       ) : activeTab === "workers" ? (
         <div className="community-cards-list">
           {workers.length === 0 ? (
-            <div className="community-empty-state">No Health Worker accounts found.</div>
+            <div className="community-empty-state">{t("adminExtra.noWorkers")}</div>
           ) : (
             workers.map((w) => (
               <div key={w.id} className="community-item-card">
@@ -429,7 +500,7 @@ export default function AdminDashboardSection({ onNotify }) {
                   </span>
                 </div>
                 {w.rejectionReason && (
-                  <p className="community-rejection-note">Reason: {w.rejectionReason}</p>
+                  <p className="community-rejection-note">{w.rejectionReason}</p>
                 )}
                 <div className="community-item-actions">
                   <button
@@ -438,7 +509,7 @@ export default function AdminDashboardSection({ onNotify }) {
                     disabled={busyId === w.id}
                     onClick={() => handleWorkerDecision(w.id, "approved")}
                   >
-                    Approve
+                    {t("admin.approve")}
                   </button>
                   <button
                     type="button"
@@ -449,7 +520,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       setRejectReason("");
                     }}
                   >
-                    Reject
+                    {t("admin.reject")}
                   </button>
                 </div>
                 {rejectTarget?.type === "worker" && rejectTarget.id === w.id && (
@@ -457,7 +528,7 @@ export default function AdminDashboardSection({ onNotify }) {
                     <input
                       type="text"
                       className="community-input"
-                      placeholder="Mandatory rejection reason..."
+                      placeholder={t("facMgmt.rejectPlaceholder")}
                       value={rejectReason}
                       onChange={(e) => setRejectReason(e.target.value)}
                     />
@@ -467,7 +538,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       disabled={!rejectReason.trim()}
                       onClick={() => handleWorkerDecision(w.id, "rejected", rejectReason)}
                     >
-                      Confirm Rejection
+                      {t("adminExtra.confirmRejection")}
                     </button>
                   </div>
                 )}
@@ -476,82 +547,76 @@ export default function AdminDashboardSection({ onNotify }) {
           )}
         </div>
       ) : activeTab === "facilities" ? (
+        <FacilityManagementPanel
+          role="admin"
+          facilities={facilities}
+          loading={loading}
+          error={error}
+          onRefresh={refreshAll}
+          onNotify={onNotify}
+        />
+      ) : activeTab === "camps" ? (
+        <HealthCampManagementPanel
+          camps={camps}
+          facilities={facilities}
+          loading={loading}
+          error={error}
+          onRefresh={refreshAll}
+          onNotify={onNotify}
+        />
+      ) : activeTab === "appointments" ? (
+        <AppointmentsSection
+          role="admin"
+          facilities={facilities}
+          appointments={appointments}
+          loading={loading}
+          error={error}
+          onRefresh={refreshAll}
+          onNotify={onNotify}
+        />
+      ) : activeTab === "concerns" ? (
         <div className="community-cards-list">
-          {facilities.length === 0 ? (
-            <div className="community-empty-state">No managed facilities created yet.</div>
+          {reports.length === 0 ? (
+            <div className="community-empty-state">{t("adminExtra.noConcerns")}</div>
           ) : (
-            facilities.map((f) => (
-              <div key={f.id} className="community-item-card">
+            reports.map((r) => (
+              <div key={r.id} className="community-item-card">
                 <div className="community-item-top">
                   <div>
-                    <h4 className="community-item-title">{f.name}</h4>
+                    <h4 className="community-item-title">{r.title}</h4>
                     <p className="community-item-meta">
-                      {f.type} • {f.location} • {f.phone}
+                      {r.location} • {r.category || "concern"} • {r.memberName || ""}
                     </p>
                   </div>
                   <span
-                    className={`community-status-badge status-${f.verificationStatus || "pending"}`}
+                    className={`community-status-badge status-${String(r.status || "Pending").toLowerCase().replace(/\s+/g, "-")}`}
                   >
-                    {f.verificationStatus || "pending"}
+                    {r.status || "Pending"}
                   </span>
                 </div>
+                {r.description && <p className="community-item-reason">{r.description}</p>}
                 <div className="community-item-actions">
-                  <button
-                    type="button"
-                    className="community-btn-primary"
-                    disabled={busyId === f.id}
-                    onClick={() =>
-                      handleFacilityDecision(f.id, { verificationStatus: "verified", isActive: true })
-                    }
-                  >
-                    Verify
-                  </button>
-                  <button
-                    type="button"
-                    className="community-btn-danger"
-                    disabled={busyId === f.id}
-                    onClick={() => {
-                      setRejectTarget({ type: "facility", id: f.id });
-                      setRejectReason("");
-                    }}
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    className="community-btn-ghost"
-                    disabled={busyId === f.id}
-                    onClick={() =>
-                      handleFacilityDecision(f.id, { isActive: f.isActive === false })
-                    }
-                  >
-                    {f.isActive === false ? "Reactivate" : "Deactivate"}
-                  </button>
-                </div>
-                {rejectTarget?.type === "facility" && rejectTarget.id === f.id && (
-                  <div className="community-reject-box">
-                    <input
-                      type="text"
-                      className="community-input"
-                      placeholder="Mandatory facility rejection reason..."
-                      value={rejectReason}
-                      onChange={(e) => setRejectReason(e.target.value)}
-                    />
+                  {r.status !== "Under Review" && r.status !== "Resolved" && (
                     <button
                       type="button"
-                      className="community-btn-danger"
-                      disabled={!rejectReason.trim()}
-                      onClick={() =>
-                        handleFacilityDecision(f.id, {
-                          verificationStatus: "rejected",
-                          rejectionReason: rejectReason,
-                        })
-                      }
+                      className="community-btn-secondary"
+                      disabled={busyId === r.id}
+                      onClick={() => handleConcernStatus(r.id, "Under Review")}
                     >
-                      Confirm Reject
+                      {t("adminExtra.markUnderReview")}
                     </button>
-                  </div>
-                )}
+                  )}
+                  {r.status !== "Resolved" && (
+                    <button
+                      type="button"
+                      className="community-btn-primary"
+                      disabled={busyId === r.id}
+                      onClick={() => handleConcernStatus(r.id, "Resolved")}
+                    >
+                      {t("adminExtra.markResolved")}
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}
@@ -559,7 +624,7 @@ export default function AdminDashboardSection({ onNotify }) {
       ) : activeTab === "education" ? (
         <div className="community-subsection">
           <form className="community-form-card" onSubmit={handleCreateArticle}>
-            <h4 className="community-item-title">Create Educational Article</h4>
+            <h4 className="community-item-title">{t("adminExtra.createArticle")}</h4>
             <div className="community-form-grid">
               <input
                 className="community-input"
@@ -629,7 +694,7 @@ export default function AdminDashboardSection({ onNotify }) {
               />
             </div>
             <button type="submit" className="community-btn-primary" disabled={busyId === "new-edu"}>
-              Save Article
+              {t("adminExtra.saveArticle")}
             </button>
           </form>
 
@@ -640,7 +705,7 @@ export default function AdminDashboardSection({ onNotify }) {
                   <div>
                     <h4 className="community-item-title">{art.translations?.en?.title}</h4>
                     <p className="community-item-meta">
-                      {art.category} • Reviewed {art.lastReviewed}
+                      {art.category} • {art.lastReviewed}
                     </p>
                   </div>
                   <span className={`community-status-badge status-${art.status || "published"}`}>
@@ -654,7 +719,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       className="community-btn-primary"
                       onClick={() => handleArticleStatus(art.id, "published")}
                     >
-                      Publish
+                      {t("adminExtra.publish")}
                     </button>
                   )}
                   {art.status === "published" && (
@@ -663,7 +728,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       className="community-btn-secondary"
                       onClick={() => handleArticleStatus(art.id, "draft")}
                     >
-                      Unpublish
+                      {t("adminExtra.unpublish")}
                     </button>
                   )}
                   {art.status !== "archived" && (
@@ -672,7 +737,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       className="community-btn-ghost"
                       onClick={() => handleArticleStatus(art.id, "archived")}
                     >
-                      Archive
+                      {t("adminExtra.archive")}
                     </button>
                   )}
                 </div>
@@ -683,7 +748,7 @@ export default function AdminDashboardSection({ onNotify }) {
       ) : activeTab === "campaigns" ? (
         <div className="community-subsection">
           <form className="community-form-card" onSubmit={handleCreateCampaign}>
-            <h4 className="community-item-title">Create Community Awareness Campaign</h4>
+            <h4 className="community-item-title">{t("adminExtra.createCampaign")}</h4>
             <div className="community-form-grid">
               <input
                 className="community-input"
@@ -756,7 +821,7 @@ export default function AdminDashboardSection({ onNotify }) {
               required
             />
             <button type="submit" className="community-btn-primary" disabled={busyId === "new-camp"}>
-              Create &amp; Publish Campaign
+              {t("adminExtra.publishCampaign")}
             </button>
           </form>
 
@@ -767,7 +832,7 @@ export default function AdminDashboardSection({ onNotify }) {
                   <div>
                     <h4 className="community-item-title">{c.title}</h4>
                     <p className="community-item-meta">
-                      {c.category} • {c.startDate} to {c.endDate} • {c.venue}
+                      {c.category} • {c.startDate} - {c.endDate} • {c.venue}
                     </p>
                   </div>
                   <span className={`community-status-badge status-${(c.status || "").toLowerCase()}`}>
@@ -781,7 +846,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       className="community-btn-primary"
                       onClick={() => handleCampaignStatus(c.id, "Active")}
                     >
-                      Set Active
+                      {t("adminExtra.setActive")}
                     </button>
                   )}
                   {c.status !== "Completed" && c.status !== "Cancelled" && (
@@ -790,7 +855,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       className="community-btn-secondary"
                       onClick={() => handleCampaignStatus(c.id, "Completed")}
                     >
-                      Complete
+                      {t("adminExtra.complete")}
                     </button>
                   )}
                   {c.status !== "Cancelled" && (
@@ -799,7 +864,7 @@ export default function AdminDashboardSection({ onNotify }) {
                       className="community-btn-danger"
                       onClick={() => handleCampaignStatus(c.id, "Cancelled")}
                     >
-                      Cancel
+                      {t("adminExtra.cancelBtn")}
                     </button>
                   )}
                 </div>
@@ -810,7 +875,7 @@ export default function AdminDashboardSection({ onNotify }) {
       ) : (
         <div className="community-cards-list">
           {auditLogs.length === 0 ? (
-            <div className="community-empty-state">No administrative actions recorded yet.</div>
+            <div className="community-empty-state">{t("adminExtra.noAudit")}</div>
           ) : (
             auditLogs.map((log) => (
               <div key={log.id} className="community-item-card">

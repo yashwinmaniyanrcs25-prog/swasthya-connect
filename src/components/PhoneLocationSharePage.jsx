@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   cancelLocationBridgeSession,
   connectLocationBridgePhone,
@@ -17,6 +18,7 @@ export default function PhoneLocationSharePage({
   onOpenSignIn,
   onDone,
 }) {
+  const { t } = useLanguage();
   const [step, setStep] = useState("connecting"); // connecting | ready | acquiring | sent | cancelled | error
   const [statusText, setStatusText] = useState("Connecting to your laptop pairing session...");
   const [accuracyText, setAccuracyText] = useState("");
@@ -128,7 +130,7 @@ export default function PhoneLocationSharePage({
     <div className="phone-share-page">
       <div className="phone-share-card">
         <div className="phone-share-badge">SWASTHYACONNECT LOCATION BRIDGE</div>
-        <h1>Share Phone Location Once</h1>
+        <h1>{t("phoneShare.title")}</h1>
 
         {!userProfile ? (
           <div className="phone-share-body">

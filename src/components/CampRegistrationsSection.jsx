@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   cancelCampRegistration,
   createCampRegistration,
@@ -16,6 +17,7 @@ export default function CampRegistrationsSection({
   onRefresh,
   onNotify,
 }) {
+  const { t } = useLanguage();
   const isWorker = role === "worker";
 
   const [campFilter, setCampFilter] = useState("All");
@@ -106,21 +108,27 @@ export default function CampRegistrationsSection({
     }
   };
 
+  const getRegStatusLabel = (st) => {
+    if (st === "All") return t("campRegExtra.statusAll");
+    if (st === "Registered") return t("campRegExtra.registered");
+    if (st === "Completed") return t("campRegExtra.completed");
+    if (st === "Cancelled") return t("campRegExtra.cancelled");
+    return st;
+  };
+
   return (
     <div className="community-section-block feature-theme-sky">
       <div className="community-section-header">
         <div>
-          <h3>{isWorker ? "Health Camp Registrations" : "Health Camp Registration"}</h3>
+          <h3>{isWorker ? t("hub.cards.workerRegistrationsTitle") : t("hub.cards.campsTitle")}</h3>
           <p className="community-section-subtitle">
-            {isWorker
-              ? "Monitor camp sign-ups, track attendance, mark completed visits, and review cancellations."
-              : "Browse upcoming community health camps, reserve your spot, and manage your registrations."}
+            {isWorker ? t("campRegExtra.workerSubtitle") : t("campRegExtra.memberSubtitle")}
           </p>
         </div>
         <span className="community-count-pill">
           {isWorker
-            ? `${workerCounts.registered} active`
-            : `${upcomingCamps.length} upcoming ${upcomingCamps.length === 1 ? "camp" : "camps"}`}
+            ? t("campRegExtra.activeCount", { count: workerCounts.registered })
+            : t("campRegExtra.upcomingCount", { count: upcomingCamps.length })}
         </span>
       </div>
 
@@ -129,11 +137,9 @@ export default function CampRegistrationsSection({
 
       {!isWorker && (
         <div className="community-subsection">
-          <h4 className="community-subheading">Upcoming Health Camps</h4>
+          <h4 className="community-subheading">{t("campRegExtra.upcomingHeading")}</h4>
           {upcomingCamps.length === 0 ? (
-            <div className="community-empty-state">
-              No upcoming health camps are currently scheduled.
-            </div>
+            <div className="community-empty-state">{t("campRegExtra.emptyUpcoming")}</div>
           ) : (
             <div className="community-camps-grid">
               {upcomingCamps.map((camp) => {
@@ -153,7 +159,7 @@ export default function CampRegistrationsSection({
                       <div>
                         <h4 className="community-item-title">{camp.title}</h4>
                         <p className="community-item-meta">
-                          {camp.location} • <strong>{camp.date}</strong> at{" "}
+                          {camp.location} • <strong>{camp.date}</strong> •{" "}
                           <strong>{camp.time}</strong>
                         </p>
                       </div>
@@ -161,7 +167,7 @@ export default function CampRegistrationsSection({
                         <span
                           className={`community-status-badge status-${existingReg.status.toLowerCase()}`}
                         >
-                          {existingReg.status}
+                          {getRegStatusLabel(existingReg.status)}
                         </span>
                       )}
                     </div>
@@ -174,17 +180,22 @@ export default function CampRegistrationsSection({
                       <span className="community-item-timestamp">
                         {hasCapacity
                           ? isFull
-                            ? `Capacity full (${camp.capacity} max)`
-                            : `${availableSpots} of ${camp.capacity} spots available`
+                            ? t("campRegExtra.capacityFull", { count: camp.capacity })
+                            : t("campRegExtra.spotsAvailable", {
+                                avail: availableSpots,
+                                total: camp.capacity,
+                              })
                           : typeof camp.registeredCount === "number" && camp.registeredCount > 0
-                            ? `${camp.registeredCount} registered`
-                            : "Open registration"}
+                            ? t("campRegExtra.registeredCount", { count: camp.registeredCount })
+                            : t("campRegExtra.openReg")}
                       </span>
 
                       <div className="community-item-actions">
                         {existingReg ? (
                           <span className="community-confirmed-chip">
-                            {existingReg.status === "Completed" ? "Attended" : "Spot Reserved"}
+                            {existingReg.status === "Completed"
+                              ? t("campRegExtra.attended")
+                              : t("campRegExtra.spotReserved")}
                           </span>
                         ) : (
                           <button
@@ -194,10 +205,10 @@ export default function CampRegistrationsSection({
                             onClick={() => handleRegisterCamp(camp.id)}
                           >
                             {isBusy
-                              ? "Registering..."
+                              ? t("campRegExtra.registering")
                               : isFull
-                                ? "Camp Full"
-                                : "Register for Camp"}
+                                ? t("campRegExtra.campFull")
+                                : t("campRegExtra.registerBtn")}
                           </button>
                         )}
                       </div>
@@ -213,19 +224,19 @@ export default function CampRegistrationsSection({
       {isWorker && (
         <div className="community-worker-summary">
           <div className="community-mini-stat">
-            <span>Total</span>
+            <span>{t("campRegExtra.total")}</span>
             <strong>{workerCounts.total}</strong>
           </div>
           <div className="community-mini-stat">
-            <span>Registered</span>
+            <span>{t("campRegExtra.registered")}</span>
             <strong>{workerCounts.registered}</strong>
           </div>
           <div className="community-mini-stat">
-            <span>Completed</span>
+            <span>{t("campRegExtra.completed")}</span>
             <strong>{workerCounts.completed}</strong>
           </div>
           <div className="community-mini-stat">
-            <span>Cancelled</span>
+            <span>{t("campRegExtra.cancelled")}</span>
             <strong>{workerCounts.cancelled}</strong>
           </div>
         </div>
@@ -234,18 +245,18 @@ export default function CampRegistrationsSection({
       <div className="community-subsection">
         <div className="community-filter-bar">
           <h4 className="community-subheading">
-            {isWorker ? "Member Registrations" : "My Camp Registrations"}
+            {isWorker ? t("campRegExtra.memberRegsHeading") : t("campRegExtra.myRegsHeading")}
           </h4>
 
           <div className="community-filter-controls">
             {isWorker && (
               <select
                 className="community-input community-input-sm"
-                aria-label="Filter by camp"
+                aria-label={t("campRegExtra.allCamps")}
                 value={campFilter}
                 onChange={(e) => setCampFilter(e.target.value)}
               >
-                <option value="All">All Camps</option>
+                <option value="All">{t("campRegExtra.allCamps")}</option>
                 {camps.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title} ({c.date})
@@ -254,15 +265,17 @@ export default function CampRegistrationsSection({
               </select>
             )}
 
-            <div className="community-filter-pills" role="tablist" aria-label="Filter registrations by status">
+            <div className="community-filter-pills" role="tablist" aria-label={t("campRegExtra.myRegsHeading")}>
               {REG_STATUS_OPTIONS.map((st) => (
                 <button
                   key={st}
                   type="button"
+                  role="tab"
+                  aria-selected={statusFilter === st}
                   className={`community-filter-pill ${statusFilter === st ? "active" : ""}`}
                   onClick={() => setStatusFilter(st)}
                 >
-                  {st}
+                  {getRegStatusLabel(st)}
                 </button>
               ))}
             </div>
@@ -270,14 +283,14 @@ export default function CampRegistrationsSection({
         </div>
 
         {loading ? (
-          <div className="community-empty-state">Loading camp registrations...</div>
+          <div className="community-empty-state">{t("campRegExtra.loadingRegs")}</div>
         ) : filteredRegistrations.length === 0 ? (
           <div className="community-empty-state">
             {registrations.length === 0
               ? isWorker
-                ? "No camp registrations found yet."
-                : "You have not registered for any health camps yet."
-              : "No camp registrations match the selected filter."}
+                ? t("campRegExtra.emptyWorker")
+                : t("campRegExtra.emptyMember")
+              : t("campRegExtra.emptyFilter")}
           </div>
         ) : (
           <div className="community-cards-list">
@@ -292,25 +305,26 @@ export default function CampRegistrationsSection({
                       <p className="community-item-meta">
                         {reg.campLocation ? `${reg.campLocation} • ` : ""}
                         <strong>{reg.campDate}</strong>
-                        {reg.campTime ? ` at ${reg.campTime}` : ""}
+                        {reg.campTime ? ` • ${reg.campTime}` : ""}
                       </p>
                     </div>
                     <span className={`community-status-badge status-${statusClass}`}>
-                      {reg.status}
+                      {getRegStatusLabel(reg.status)}
                     </span>
                   </div>
 
                   {isWorker && (
                     <p className="community-item-member">
-                      Member: <strong>{reg.memberName || "Community Member"}</strong>
+                      {t("campRegExtra.memberLabel")} <strong>{reg.memberName || "Community Member"}</strong>
                       {reg.memberEmail ? ` (${reg.memberEmail})` : ""}
                     </p>
                   )}
 
                   <div className="community-item-footer">
                     <span className="community-item-timestamp">
-                      Registered{" "}
-                      {reg.registeredAt ? new Date(reg.registeredAt).toLocaleDateString() : ""}
+                      {t("campRegExtra.registeredOn", {
+                        date: reg.registeredAt ? new Date(reg.registeredAt).toLocaleDateString() : "",
+                      })}
                     </span>
 
                     <div className="community-item-actions">
@@ -323,7 +337,7 @@ export default function CampRegistrationsSection({
                               disabled={isBusy}
                               onClick={() => handleCancelRegistration(reg.id)}
                             >
-                              {isBusy ? "Cancelling..." : "Confirm Cancel"}
+                              {isBusy ? t("campRegExtra.cancelling") : t("campRegExtra.confirmCancel")}
                             </button>
                             <button
                               type="button"
@@ -331,7 +345,7 @@ export default function CampRegistrationsSection({
                               disabled={isBusy}
                               onClick={() => setConfirmCancelId(null)}
                             >
-                              Keep Spot
+                              {t("campRegExtra.keepSpot")}
                             </button>
                           </>
                         ) : (
@@ -341,7 +355,7 @@ export default function CampRegistrationsSection({
                             disabled={isBusy}
                             onClick={() => setConfirmCancelId(reg.id)}
                           >
-                            Cancel Registration
+                            {t("campRegExtra.cancelReg")}
                           </button>
                         )
                       )}
@@ -353,7 +367,7 @@ export default function CampRegistrationsSection({
                           disabled={isBusy}
                           onClick={() => handleMarkAttendance(reg.id, "Completed")}
                         >
-                          {isBusy ? "Updating..." : "Mark Completed"}
+                          {isBusy ? t("campRegExtra.updating") : t("campRegExtra.markCompleted")}
                         </button>
                       )}
                     </div>

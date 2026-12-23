@@ -106,6 +106,41 @@ test("Medical Document Vault APIs enforce encryption, ownership, role isolation,
   const adminToken = createSessionToken({ id: "admin-p8", email: "adm@bitsathy.ac.in", role: "admin" });
 
   try {
+    // 0. CORS preflight allows local Vite origin and vault upload headers, blocks unknown origin
+    const preflightRes = await fetch(`http://localhost:${testPort}/api/documents`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "http://localhost:5174",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers":
+          "content-type,authorization,x-original-filename,x-display-name,x-document-category",
+      },
+    });
+    assert.equal(preflightRes.status, 204);
+    assert.equal(preflightRes.headers.get("access-control-allow-origin"), "http://localhost:5174");
+    const allowedHeadersHeader = (preflightRes.headers.get("access-control-allow-headers") || "").toLowerCase();
+    for (const h of [
+      "content-type",
+      "authorization",
+      "x-requested-with",
+      "x-document-category",
+      "x-original-filename",
+      "x-display-name",
+    ]) {
+      assert.ok(allowedHeadersHeader.includes(h), `Expected Access-Control-Allow-Headers to include ${h}`);
+    }
+
+    const blockedOriginRes = await fetch(`http://localhost:${testPort}/api/documents`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://untrusted.example",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type,authorization,x-document-category",
+      },
+    });
+    assert.equal(blockedOriginRes.status, 403);
+    assert.equal(blockedOriginRes.headers.get("access-control-allow-origin"), null);
+
     // 1. Unauthenticated, Worker, and Admin are blocked
     assert.equal((await fetch(`http://localhost:${testPort}/api/documents`)).status, 401);
     assert.equal(
@@ -139,11 +174,12 @@ test("Medical Document Vault APIs enforce encryption, ownership, role isolation,
     });
     assert.equal(badUpload.status, 400);
 
-    // 3. Valid PDF upload succeeds & encrypts on disk
+    // 3. Valid PDF upload succeeds & encrypts on disk (with Vite origin header)
     const pdfPayload = Buffer.from("%PDF-1.4\n%Member A Prescription");
     const upRes = await fetch(`http://localhost:${testPort}/api/documents`, {
       method: "POST",
       headers: {
+        Origin: "http://localhost:5174",
         "Content-Type": "application/octet-stream",
         Authorization: `Bearer ${memberAToken}`,
         "X-Original-Filename": "rx_dec.pdf",
@@ -153,6 +189,7 @@ test("Medical Document Vault APIs enforce encryption, ownership, role isolation,
       body: pdfPayload,
     });
     assert.equal(upRes.status, 201);
+    assert.equal(upRes.headers.get("access-control-allow-origin"), "http://localhost:5174");
     const upJson = await upRes.json();
     const docId = upJson.document.id;
 

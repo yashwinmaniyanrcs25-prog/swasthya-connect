@@ -102,7 +102,14 @@ app.use(
       return callback(new Error("Origin not allowed by CORS"));
     },
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Requested-With",
+      "X-Document-Category",
+      "X-Original-Filename",
+      "X-Display-Name",
+    ],
   })
 );
 
@@ -981,7 +988,7 @@ app.get("/facilities", async (req, res) => {
 // ADD FACILITY
 // ==========================================
 
-app.post("/facilities", requireAuth, requireRole("worker"), async (req, res) => {
+app.post("/facilities", requireAuth, requireRole("worker", "admin"), async (req, res) => {
 
     try {
 
@@ -1165,7 +1172,14 @@ app.post("/ai/chat", aiRateLimiter, async (req, res) => {
         }));
     }
 
-    const detectedLang = detectConversationLanguage(trimmedMessage, sanitizedHistory);
+    const preferredLangRaw =
+      typeof req.body?.preferredLanguage === "string"
+        ? req.body.preferredLanguage.trim().toLowerCase()
+        : "";
+    const detectedLang =
+      preferredLangRaw === "ta" || preferredLangRaw === "tamil"
+        ? { language: "tamil", label: "தமிழ் (Tamil)", isExplicit: true }
+        : detectConversationLanguage(trimmedMessage, sanitizedHistory);
 
     // 1. Deterministic emergency screening BEFORE any Groq request
     const emergencyCheck = screenEmergency(trimmedMessage, detectedLang.language);

@@ -24,6 +24,11 @@ import {
   getEncryptedObject,
   putEncryptedObject,
 } from "../services/vaultObjectStorage.js";
+import {
+  analyzeMedicalReportText,
+  extractMedicalReportText,
+  ReportAnalysisError,
+} from "../services/medicalReportAnalysisService.js";
 
 const router = express.Router();
 
@@ -49,6 +54,9 @@ function toSafeMetadata(doc) {
     fileSize: doc.fileSize,
     uploadedAt: doc.uploadedAt,
     updatedAt: doc.updatedAt,
+    hasAnalysis: Boolean(doc.analysisEncrypted),
+    analyzedAt: doc.analyzedAt || null,
+    analysisLanguage: doc.analysisLanguage || null,
   };
 }
 
@@ -336,6 +344,155 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
     });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to update document." });
+  }
+});
+
+router.get("/documents/:id/analysis", requireAuth, async (req, res) => {
+  if (requireMemberOnly(req, res)) return;
+  try {
+    const key = requireVaultKey(process.env);
+    const doc = await findDocumentById(COLLECTIONS.medicalDocuments, req.params.id);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Document not found." });
+    }
+    if (doc.ownerMemberId !== req.user.uid) {
+      return res.status(403).json({
+        success: false,
+        message: "Not authorized to access another member's document analysis.",
+      });
+    }
+    if (!doc.analysisEncrypted) {
+      return res.status(404).json({
+        success: false,
+        code: "ANALYSIS_NOT_FOUND",
+        message: "No saved AI analysis exists for this document yet.",
+      });
+    }
+
+    const encryptedBuf = Buffer.from(doc.analysisEncrypted, "base64");
+    const decryptedJson = decryptDocumentBuffer(encryptedBuf, key).toString("utf8");
+    const analysis = JSON.parse(decryptedJson);
+
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.json({
+      success: true,
+      analysis,
+      analyzedAt: doc.analyzedAt || null,
+      analysisModel: doc.analysisModel || null,
+      document: toSafeMetadata(doc),
+    });
+  } catch (err) {
+    if (err instanceof VaultError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        code: err.code,
+        message: err.message,
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      message: "Unable to decrypt saved document analysis.",
+    });
+  }
+});
+
+router.post("/documents/:id/analyze", requireAuth, async (req, res) => {
+  if (requireMemberOnly(req, res)) return;
+  try {
+    const { consent, preferredLanguage = "en" } = req.body || {};
+    const lang = preferredLanguage === "ta" || preferredLanguage === "tamil" ? "ta" : "en";
+
+    if (consent !== true) {
+      return res.status(400).json({
+        success: false,
+        code: "CONSENT_REQUIRED",
+        message:
+          lang === "ta"
+            ? "வெளிப்புற Groq AI சேவைக்கு அறிக்கை உரையை அனுப்ப வெளிப்படையான ஒப்புதல் தேவை."
+            : "Explicit user consent is required before sending extracted report text to Groq AI.",
+      });
+    }
+
+    const key = requireVaultKey(process.env);
+    const doc = await findDocumentById(COLLECTIONS.medicalDocuments, req.params.id);
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Document not found." });
+    }
+    if (doc.ownerMemberId !== req.user.uid) {
+      return res.status(403).json({
+        success: false,
+        message: "Not authorized to analyze another member's document.",
+      });
+    }
+
+    const packed = await getEncryptedObject(doc.storageId, doc.storageProvider || "");
+    if (!packed) {
+      return res.status(404).json({
+        success: false,
+        code: "STORAGE_FILE_MISSING",
+        message: "The encrypted document file could not be located on storage.",
+      });
+    }
+
+    const plainBuffer = decryptDocumentBuffer(packed, key);
+    const { text: extractedText, extractionMethod } = extractMedicalReportText(
+      plainBuffer,
+      doc.mimeType,
+      lang
+    );
+
+    const { analysis, model } = await analyzeMedicalReportText({
+      extractedText,
+      documentCategory: doc.category,
+      preferredLanguage: lang,
+    });
+
+    const analyzedAt = new Date().toISOString();
+    const encryptedAnalysis = encryptDocumentBuffer(
+      Buffer.from(JSON.stringify(analysis), "utf8"),
+      key
+    ).toString("base64");
+
+    const updatedDoc =
+      (await updateDocumentById(COLLECTIONS.medicalDocuments, doc.id, {
+        analysisEncrypted: encryptedAnalysis,
+        analyzedAt,
+        analysisLanguage: lang,
+        analysisModel: model,
+        analysisExtractionMethod: extractionMethod,
+        updatedAt: analyzedAt,
+      })) || {
+        ...doc,
+        analysisEncrypted: encryptedAnalysis,
+        analyzedAt,
+        analysisLanguage: lang,
+        analysisModel: model,
+      };
+
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.json({
+      success: true,
+      analysis,
+      analyzedAt,
+      analysisModel: model,
+      document: toSafeMetadata(updatedDoc),
+    });
+  } catch (err) {
+    if (err instanceof ReportAnalysisError || err instanceof VaultError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        code: err.code,
+        message: err.message,
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      message: "Unable to analyze medical report.",
+    });
   }
 });
 

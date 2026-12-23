@@ -228,7 +228,50 @@ test("Dynamic data endpoints enforce auth/roles, compute real stats from JSON, a
     }).then((r) => r.json());
     assert.equal(mBRecords.records.length, 0);
 
-    // 7. Worker resolves report -> overview reflects real counts
+    // 7. Reject misplaced camp-named facility creation
+    const campInFacRes = await fetch(`http://localhost:${testPort}/api/facilities`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${wToken}`,
+      },
+      body: JSON.stringify({
+        name: "summer camp",
+        location: "Somanur",
+        type: "PHC",
+        phone: "8877998800",
+      }),
+    });
+    assert.equal(campInFacRes.status, 400);
+
+    // 7b. Member cannot update concern status; Worker marks Under Review then Resolved
+    const memberPatchDenied = await fetch(
+      `http://localhost:${testPort}/api/reports/${createdRep.report.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${mAToken}`,
+        },
+        body: JSON.stringify({ status: "Resolved" }),
+      }
+    );
+    assert.equal(memberPatchDenied.status, 403);
+
+    const reviewRes = await fetch(
+      `http://localhost:${testPort}/api/reports/${createdRep.report.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${wToken}`,
+        },
+        body: JSON.stringify({ status: "Under Review", workerNote: "Inspecting site" }),
+      }
+    );
+    assert.equal(reviewRes.status, 200);
+    assert.equal((await reviewRes.json()).report.status, "Under Review");
+
     const resolveRes = await fetch(
       `http://localhost:${testPort}/api/reports/${createdRep.report.id}`,
       {
@@ -237,10 +280,15 @@ test("Dynamic data endpoints enforce auth/roles, compute real stats from JSON, a
           "Content-Type": "application/json",
           Authorization: `Bearer ${wToken}`,
         },
-        body: JSON.stringify({ status: "resolved" }),
+        body: JSON.stringify({ status: "Resolved", workerNote: "Chlorination completed" }),
       }
     );
     assert.equal(resolveRes.status, 200);
+
+    const mANotifs = await fetch(`http://localhost:${testPort}/api/notifications`, {
+      headers: { Authorization: `Bearer ${mAToken}` },
+    }).then((r) => r.json());
+    assert.ok(mANotifs.notifications.some((n) => n.type === "report" && n.title.includes("Health Concern")));
 
     const updatedOv = await fetch(`http://localhost:${testPort}/api/dashboard/overview`).then((r) =>
       r.json()

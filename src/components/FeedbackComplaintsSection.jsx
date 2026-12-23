@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   addFeedbackComplaintResponse,
   createFeedbackComplaint,
@@ -36,6 +37,29 @@ function getStatusBadgeClass(status) {
   return "status-registered";
 }
 
+function getStatusLabel(status, t) {
+  switch (status) {
+    case "All":
+      return t("common.all") || "All";
+    case "Submitted":
+      return t("feedback.statusSubmitted") || "Submitted";
+    case "Under Review":
+      return t("feedback.statusUnderReview") || "Under Review";
+    case "Awaiting Member Response":
+      return t("feedback.statusAwaiting") || "Awaiting Response";
+    case "Resolved":
+      return t("feedback.statusResolved") || "Resolved";
+    case "Rejected":
+      return t("feedback.statusRejected") || "Rejected";
+    case "Closed":
+      return t("feedback.statusClosed") || "Closed";
+    case "Withdrawn":
+      return t("feedback.statusWithdrawn") || "Withdrawn";
+    default:
+      return status;
+  }
+}
+
 export default function FeedbackComplaintsSection({
   role = "member",
   facilities = [],
@@ -45,6 +69,7 @@ export default function FeedbackComplaintsSection({
   onRefresh,
   onNotify,
 }) {
+  const { t } = useLanguage();
   const isWorker = role === "worker";
 
   // Member submission form
@@ -55,6 +80,7 @@ export default function FeedbackComplaintsSection({
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [formSuccess, setFormSuccess] = useState("");
 
   // Filters & interactive panels
   const [typeFilter, setTypeFilter] = useState("all");
@@ -111,7 +137,9 @@ export default function FeedbackComplaintsSection({
       setTitle("");
       setDescription("");
       setFacilityId("");
-      onNotify?.(res.message || "Submission saved.", "success");
+      const successMsg = res.message || "Submission saved.";
+      setFormSuccess(successMsg);
+      onNotify?.(successMsg, "success");
       await onRefresh?.();
     } catch (err) {
       setFormError(err.message || "Unable to submit.");
@@ -185,7 +213,7 @@ export default function FeedbackComplaintsSection({
     <div className="community-section-block feature-theme-coral">
       <div className="community-section-header">
         <div>
-          <h3>{isWorker ? "Feedback & Complaints Management" : "Feedback & Complaints"}</h3>
+          <h3>{isWorker ? t("hub.cards.workerComplaintsTitle") : t("feedback.title")}</h3>
           <p className="community-section-subtitle">
             {isWorker
               ? "Review facility feedback and formal complaints, respond to members, and record resolution history."
@@ -199,39 +227,48 @@ export default function FeedbackComplaintsSection({
 
       <div className={!isWorker ? "fc-split-layout" : "fc-full-layout"}>
         {!isWorker && (
-          <div className="fc-form-column">
+          <div className="fc-form-column fc-column-card">
+            <div className="fc-column-header">
+              <span className="fc-column-icon" aria-hidden="true">✍️</span>
+              <div>
+                <h4>{t("feedback.formTitle")}</h4>
+                <p>{t("feedbackExtra.formSubtitle")}</p>
+              </div>
+            </div>
             <div className="reminder-safety-banner">
-              <span>
-                Privacy Notice: Do not include passwords, financial details, or unnecessary sensitive
-                medical information in your feedback or complaint description.
-              </span>
+              <span>{t("feedbackExtra.privacyNotice")}</span>
             </div>
 
           <form className="community-form-card" onSubmit={handleSubmit}>
-            {facilities.length === 0 && (
+            {(loading && facilities.length === 0) ? (
               <div className="reminder-safety-banner">
-                <span>
-                  No managed healthcare facilities are currently available. An authorized Health
-                  Worker must add a facility before appointments or complaints can be submitted.
-                </span>
+                <span>{t("apptExtra.facilityLoading")}</span>
               </div>
-            )}
+            ) : error && facilities.length === 0 ? (
+              <div className="reminder-safety-banner">
+                <span>{t("apptExtra.facilityError")} ({error})</span>
+              </div>
+            ) : facilities.length === 0 ? (
+              <div className="reminder-safety-banner">
+                <span>{t("apptExtra.facilityEmpty")}</span>
+              </div>
+            ) : null}
             <div className="community-form-grid">
               <label className="community-field">
-                <span>Submission Type *</span>
+                <span>{t("feedbackExtra.submissionTypeLabel")}</span>
                 <select
                   className="community-input"
                   value={type}
                   onChange={(e) => setType(e.target.value)}
                   disabled={submitting}
                 >
-                  <option value="feedback">General Facility Feedback</option>
-                  <option value="complaint">Formal Complaint</option>
+                  <option value="feedback">{t("feedbackExtra.typeFeedback")}</option>
+                  <option value="complaint">{t("feedbackExtra.typeComplaint")}</option>
                 </select>
               </label>
 
               <label className="community-field">
-                <span>Healthcare Facility *</span>
+                <span>{t("apptExtra.facilityLabel")}</span>
                 <select
                   className="community-input"
                   value={facilityId}
@@ -287,7 +324,7 @@ export default function FeedbackComplaintsSection({
                 className="community-input community-textarea"
                 rows={3}
                 maxLength={1000}
-                placeholder="Describe what happened or what can be improved..."
+                placeholder={t("feedbackExtra.descPlaceholder")}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 disabled={submitting}
@@ -296,6 +333,11 @@ export default function FeedbackComplaintsSection({
             </label>
 
             {formError && <p className="community-error-text">{formError}</p>}
+            {formSuccess && (
+              <p className="fc-success-banner" role="status">
+                ✓ {formSuccess}
+              </p>
+            )}
 
             <div className="community-form-actions">
               <span className="community-hint-text">
@@ -309,17 +351,24 @@ export default function FeedbackComplaintsSection({
                 disabled={submitting || facilities.length === 0}
               >
                 {submitting
-                  ? "Submitting..."
+                  ? t("feedbackExtra.submittingBtn")
                   : type === "complaint"
-                    ? "Submit Formal Complaint"
-                    : "Submit Feedback"}
+                    ? t("feedbackExtra.submitComplaintBtn")
+                    : t("feedbackExtra.submitFeedbackBtn")}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      <div className="fc-list-column">
+      <div className="fc-list-column fc-column-card">
+      <div className="fc-column-header">
+        <span className="fc-column-icon" aria-hidden="true">📋</span>
+        <div>
+          <h4>{isWorker ? t("feedback.workerListTitle") : t("feedback.listTitle")}</h4>
+          <p>{filteredItems.length} {filteredItems.length === 1 ? "record" : "records"} shown</p>
+        </div>
+      </div>
       <div className="community-filter-bar">
         <div className="community-filter-controls">
           <select
@@ -328,9 +377,9 @@ export default function FeedbackComplaintsSection({
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
           >
-            <option value="all">All Types</option>
-            <option value="feedback">Feedback Only</option>
-            <option value="complaint">Complaints Only</option>
+            <option value="all">{t("feedbackExtra.allTypes")}</option>
+            <option value="feedback">{t("feedbackExtra.feedbackOnly")}</option>
+            <option value="complaint">{t("feedbackExtra.complaintsOnly")}</option>
           </select>
 
           <select
@@ -369,10 +418,14 @@ export default function FeedbackComplaintsSection({
             <button
               key={st}
               type="button"
+              role="tab"
+              aria-selected={statusFilter === st}
+              aria-pressed={statusFilter === st}
+              data-status={st.toLowerCase().replace(/\s+/g, "-")}
               className={`community-filter-pill ${statusFilter === st ? "active" : ""}`}
               onClick={() => setStatusFilter(st)}
             >
-              {st}
+              {getStatusLabel(st, t)}
             </button>
           ))}
         </div>
@@ -420,8 +473,11 @@ export default function FeedbackComplaintsSection({
                       {isWorker && item.memberName ? ` • By ${item.memberName}` : ""}
                     </p>
                   </div>
-                  <span className={`community-status-badge ${getStatusBadgeClass(item.status)}`}>
-                    {item.status}
+                  <span
+                    className={`community-status-badge ${getStatusBadgeClass(item.status)}`}
+                    data-status={item.status.toLowerCase().replace(/\s+/g, "-")}
+                  >
+                    {getStatusLabel(item.status, t)}
                   </span>
                 </div>
 

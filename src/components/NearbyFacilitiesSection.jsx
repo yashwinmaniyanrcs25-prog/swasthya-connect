@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import QRCode from "qrcode";
@@ -41,6 +42,7 @@ function formatApproxDistance(km) {
 }
 
 export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSignIn }) {
+  const { t } = useLanguage();
   const [manualLocation, setManualLocation] = useState("");
   const [radius, setRadius] = useState(5000);
   const [category, setCategory] = useState("hospitals");
@@ -626,15 +628,12 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
   };
 
   return (
-    <section className="nearby-section" aria-label="Nearby Healthcare Facilities">
+    <section className="nearby-section" aria-label={t("facilities.nearbyTitle")}>
       <div className="nearby-header">
         <div>
-          <span className="section-label">OPENSTREETMAP LOCAL DIRECTORY</span>
-          <h2>Nearby Healthcare Facilities</h2>
-          <p>
-            Search hospitals, clinics, pharmacies, and diagnostics using free
-            OpenStreetMap data near your location or any city, locality, or PIN code.
-          </p>
+          <span className="section-label">{t("facilities.eyebrow")}</span>
+          <h2>{t("facilities.nearbyTitle")}</h2>
+          <p>{t("facilities.subtitle")}</p>
           {snapshotDate && (
             <p className="nearby-snapshot-meta">
               OSM Data Snapshot: <strong>{snapshotDate}</strong> · ODbL

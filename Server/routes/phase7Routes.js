@@ -103,6 +103,7 @@ router.get("/admin/overview", requireAuth, requireRole("admin"), async (req, res
       facilities,
       appointments,
       camps,
+      reports,
       feedback,
       articles,
       campaigns,
@@ -112,6 +113,7 @@ router.get("/admin/overview", requireAuth, requireRole("admin"), async (req, res
       listDocuments(COLLECTIONS.facilities),
       listDocuments(COLLECTIONS.appointments),
       listDocuments(COLLECTIONS.camps),
+      listDocuments(COLLECTIONS.reports),
       listDocuments(COLLECTIONS.feedbackComplaints),
       loadArticles(),
       listDocuments(COLLECTIONS.awarenessCampaigns),
@@ -125,9 +127,21 @@ router.get("/admin/overview", requireAuth, requireRole("admin"), async (req, res
     );
     const pendingWorkers = workers.filter((w) => w.approvalStatus === "pending");
 
+    const activeFacilities = facilities.filter(
+      (f) => f.isActive !== false && String(f.status || "").toLowerCase() !== "inactive"
+    );
     const verifiedFacilities = facilities.filter((f) => f.verificationStatus === "verified");
     const pendingFacilities = facilities.filter(
       (f) => !f.verificationStatus || f.verificationStatus === "pending"
+    );
+    const pendingConcerns = reports.filter(
+      (r) => String(r.status || "Pending").toLowerCase() !== "resolved"
+    );
+    const activeOrUpcomingCamps = camps.filter(
+      (c) => c.status !== "cancelled" && c.status !== "completed"
+    );
+    const unresolvedComplaints = feedback.filter(
+      (fc) => !["Resolved", "Closed", "Withdrawn", "Rejected"].includes(fc.status)
     );
 
     const publishedArticles = articles.filter((a) => (a.status || "published") === "published");
@@ -157,18 +171,24 @@ router.get("/admin/overview", requireAuth, requireRole("admin"), async (req, res
       success: true,
       metrics: {
         totalMembers: members.length,
+        totalWorkers: workers.length,
         activeWorkers: activeWorkers.length,
         pendingWorkers: pendingWorkers.length,
         totalFacilities: facilities.length,
+        activeFacilities: activeFacilities.length,
+        inactiveFacilities: facilities.length - activeFacilities.length,
         verifiedFacilities: verifiedFacilities.length,
         pendingFacilities: pendingFacilities.length,
         totalAppointments: appointments.length,
         pendingAppointments: appointments.filter((a) => a.status === "Pending").length,
         totalCamps: camps.length,
+        activeCamps: activeOrUpcomingCamps.length,
+        totalHealthConcerns: reports.length,
+        pendingHealthConcerns: pendingConcerns.length,
         totalFeedbackComplaints: feedback.length,
-        unresolvedComplaints: feedback.filter(
-          (fc) => !["Resolved", "Closed", "Withdrawn", "Rejected"].includes(fc.status)
-        ).length,
+        unresolvedComplaints: unresolvedComplaints.length,
+        pendingModeration:
+          pendingWorkers.length + pendingFacilities.length + unresolvedComplaints.length,
         publishedEducationArticles: publishedArticles.length,
         totalEducationArticles: articles.length,
         publishedCampaigns: publishedCampaigns.length,

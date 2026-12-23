@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   clearOfflineArticles,
   listOfflineArticles,
@@ -24,7 +25,12 @@ export default function HealthEducationSection({
   error = "",
   isOnline = true,
 }) {
-  const [language, setLanguage] = useState("en"); // "en" | "ta"
+  const { language: globalLanguage, t } = useLanguage();
+  const [language, setLanguage] = useState(globalLanguage === "ta" ? "ta" : "en"); // "en" | "ta"
+
+  useEffect(() => {
+    setLanguage(globalLanguage === "ta" ? "ta" : "en");
+  }, [globalLanguage]);
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [selectedArticleId, setSelectedArticleId] = useState(null);
@@ -237,7 +243,7 @@ export default function HealthEducationSection({
     <div className="community-section-block edu-theme-block">
       <div className="community-section-header">
         <div>
-          <h3>Health Education Library</h3>
+          <h3>{t("education.title")}</h3>
           <p className="community-section-subtitle">
             Curated public-health information in English and Tamil from official health
             organizations.

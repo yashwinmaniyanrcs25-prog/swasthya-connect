@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   createEmergencyContact,
   deleteEmergencyContact,
@@ -24,6 +25,7 @@ export default function EmergencyAssistanceSection({
   onRefresh,
   onNotify,
 }) {
+  const { t } = useLanguage();
   const isWorker = role === "worker";
 
   // Contact form state
@@ -192,7 +194,7 @@ export default function EmergencyAssistanceSection({
       <div className="emergency-hero-banner">
         <div>
           <span className="emergency-pill-tag">INDIA UNIFIED EMERGENCY RESPONSE</span>
-          <h3>Emergency Assistance</h3>
+          <h3>{t("emergency.title")}</h3>
           <p className="community-section-subtitle">
             For any life-threatening medical emergency (chest pain, severe breathing trouble,
             stroke signs, heavy bleeding, or unconsciousness), call emergency services immediately.

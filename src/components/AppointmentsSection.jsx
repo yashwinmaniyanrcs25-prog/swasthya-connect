@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   cancelAppointment,
   createAppointment,
@@ -33,8 +34,36 @@ export default function AppointmentsSection({
   onRefresh,
   onNotify,
 }) {
-  const isWorker = role === "worker";
+  const { t } = useLanguage();
+  const isManager = role === "worker" || role === "admin";
   const todayStr = useMemo(() => getTodayLocalDate(), []);
+
+  const activeFacilities = useMemo(
+    () =>
+      facilities.filter(
+        (f) => f.isActive !== false && String(f.status || "").toLowerCase() !== "inactive"
+      ),
+    [facilities]
+  );
+
+  const getStatusLabel = (st) => {
+    switch (st) {
+      case "All":
+        return t("apptExtra.statusAll");
+      case "Pending":
+        return t("apptExtra.statusPending");
+      case "Approved":
+        return t("apptExtra.statusApproved");
+      case "Rejected":
+        return t("apptExtra.statusRejected");
+      case "Completed":
+        return t("apptExtra.statusCompleted");
+      case "Cancelled":
+        return t("apptExtra.statusCancelled");
+      default:
+        return st;
+    }
+  };
 
   // Member request form state
   const [facilityId, setFacilityId] = useState("");
@@ -56,10 +85,10 @@ export default function AppointmentsSection({
   const filteredAppointments = useMemo(() => {
     return appointments.filter((appt) => {
       if (statusFilter !== "All" && appt.status !== statusFilter) return false;
-      if (isWorker && dateFilter && appt.preferredDate !== dateFilter) return false;
+      if (isManager && dateFilter && appt.preferredDate !== dateFilter) return false;
       return true;
     });
-  }, [appointments, statusFilter, dateFilter, isWorker]);
+  }, [appointments, statusFilter, dateFilter, isManager]);
 
   const handleSubmitRequest = async (e) => {
     e.preventDefault();
@@ -67,15 +96,15 @@ export default function AppointmentsSection({
     setFormError("");
 
     if (!facilityId) {
-      setFormError("Please select a healthcare facility.");
+      setFormError(t("apptExtra.errSelectFacility"));
       return;
     }
-    if (!preferredDate) {
-      setFormError("Please select a preferred appointment date.");
+    if (!preferredDate || preferredDate < todayStr) {
+      setFormError(t("apptExtra.errSelectDate"));
       return;
     }
     if (!reason.trim()) {
-      setFormError("Please enter a short reason for your appointment request.");
+      setFormError(t("apptExtra.errReason"));
       return;
     }
 
@@ -90,7 +119,7 @@ export default function AppointmentsSection({
       setReason("");
       setFacilityId("");
       onNotify?.(
-        data.message || "Appointment request submitted (Pending worker review).",
+        data.message || "Appointment request submitted (Pending review).",
         "success"
       );
       await onRefresh?.();
@@ -121,7 +150,7 @@ export default function AppointmentsSection({
     if (busyId) return;
     setActionError("");
     if (status === "Rejected" && !reasonText.trim()) {
-      setActionError("Please enter a rejection reason before rejecting.");
+      setActionError(t("apptExtra.errRejectReason"));
       return;
     }
     setBusyId(id);
@@ -147,25 +176,42 @@ export default function AppointmentsSection({
     );
   }, [appointments, todayStr]);
 
+  const facilityBanner = (() => {
+    if (loading && facilities.length === 0) return t("apptExtra.facilityLoading");
+    if (error && facilities.length === 0) return `${t("apptExtra.facilityError")} (${error})`;
+    if (facilities.length === 0) return t("apptExtra.facilityEmpty");
+    if (activeFacilities.length === 0) return t("apptExtra.facilityInactiveOnly");
+    return "";
+  })();
+
+  const facilityPlaceholder = (() => {
+    if (loading && facilities.length === 0) return t("apptExtra.loadingOption");
+    if (error && facilities.length === 0) return t("apptExtra.errorOption");
+    if (activeFacilities.length === 0) return t("apptExtra.noActiveOption");
+    return t("apptExtra.selectFacility");
+  })();
+
   return (
     <div className="community-section-block feature-theme-emerald">
       <div className="community-section-header">
         <div>
-          <h3>{isWorker ? "Appointment Management" : "Appointments"}</h3>
+          <h3>{isManager ? t("hub.cards.workerAppointmentsTitle") : t("appointments.title")}</h3>
           <p className="community-section-subtitle">
-            {isWorker
-              ? "Review community appointment requests, approve or reject slots, and mark completed visits."
-              : "Request an appointment at a listed facility. Requests remain Pending until reviewed by a health worker."}
+            {isManager
+              ? t("hub.cards.workerAppointmentsDesc")
+              : t("appointments.subtitle")}
           </p>
         </div>
         <span className="community-count-pill">
-          {filteredAppointments.length} {filteredAppointments.length === 1 ? "request" : "requests"}
+          {filteredAppointments.length === 1
+            ? t("apptExtra.requestCountSingle")
+            : t("apptExtra.requestsCount", { count: filteredAppointments.length })}
         </span>
       </div>
 
-      {!isWorker && approvedUpcoming.length > 0 && (
+      {!isManager && approvedUpcoming.length > 0 && (
         <div className="appt-approved-strip">
-          <strong className="appt-approved-heading">Upcoming Approved Appointments</strong>
+          <strong className="appt-approved-heading">{t("apptExtra.upcomingApproved")}</strong>
           <div className="appt-approved-grid">
             {approvedUpcoming.map((appt) => (
               <div key={appt.id} className="appt-approved-pill-card">
@@ -180,32 +226,25 @@ export default function AppointmentsSection({
         </div>
       )}
 
-      {!isWorker && (
+      {!isManager && (
         <form className="community-form-card" onSubmit={handleSubmitRequest}>
-          {facilities.length === 0 && (
+          {facilityBanner && (
             <div className="reminder-safety-banner">
-              <span>
-                No managed healthcare facilities are currently available. An authorized Health
-                Worker must add a facility before appointments or complaints can be submitted.
-              </span>
+              <span>{facilityBanner}</span>
             </div>
           )}
           <div className="community-form-grid">
             <label className="community-field">
-              <span>Healthcare Facility *</span>
+              <span>{t("apptExtra.facilityLabel")}</span>
               <select
                 className="community-input"
                 value={facilityId}
                 onChange={(e) => setFacilityId(e.target.value)}
-                disabled={submitting || facilities.length === 0}
+                disabled={submitting || loading || activeFacilities.length === 0}
                 required
               >
-                <option value="">
-                  {facilities.length === 0
-                    ? "No facilities available yet"
-                    : "Select a healthcare facility"}
-                </option>
-                {facilities.map((fac) => (
+                <option value="">{facilityPlaceholder}</option>
+                {activeFacilities.map((fac) => (
                   <option key={fac.id} value={fac.id}>
                     {fac.name} ({fac.type || "Facility"} — {fac.location || "Local"})
                   </option>
@@ -214,7 +253,7 @@ export default function AppointmentsSection({
             </label>
 
             <label className="community-field">
-              <span>Preferred Date *</span>
+              <span>{t("apptExtra.dateLabel")}</span>
               <input
                 type="date"
                 className="community-input"
@@ -227,7 +266,7 @@ export default function AppointmentsSection({
             </label>
 
             <label className="community-field">
-              <span>Preferred Time Slot *</span>
+              <span>{t("apptExtra.timeLabel")}</span>
               <select
                 className="community-input"
                 value={preferredTime}
@@ -244,12 +283,12 @@ export default function AppointmentsSection({
           </div>
 
           <label className="community-field">
-            <span>Reason for Appointment ({reason.length}/300) *</span>
+            <span>{t("apptExtra.reasonLabel", { count: reason.length })}</span>
             <textarea
               className="community-input community-textarea"
               rows={2}
               maxLength={300}
-              placeholder="Briefly describe your checkup or consultation need..."
+              placeholder={t("apptExtra.reasonPlaceholder")}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               disabled={submitting}
@@ -260,40 +299,40 @@ export default function AppointmentsSection({
           {formError && <p className="community-error-text">{formError}</p>}
 
           <div className="community-form-actions">
-            <span className="community-hint-text">
-              Note: Submitting sends a Pending request and is not a confirmed hospital booking.
-            </span>
+            <span className="community-hint-text">{t("apptExtra.pendingNote")}</span>
             <button
               type="submit"
               className="community-btn-primary"
-              disabled={submitting || facilities.length === 0}
+              disabled={submitting || activeFacilities.length === 0}
             >
-              {submitting ? "Submitting Request..." : "Submit Appointment Request"}
+              {submitting ? t("apptExtra.submittingBtn") : t("apptExtra.submitBtn")}
             </button>
           </div>
         </form>
       )}
 
       <div className="community-filter-bar">
-        <div className="community-filter-pills" role="tablist" aria-label="Filter appointments by status">
+        <div className="community-filter-pills" role="tablist" aria-label={t("appointments.title")}>
           {STATUS_OPTIONS.map((st) => (
             <button
               key={st}
               type="button"
+              role="tab"
+              aria-selected={statusFilter === st}
               className={`community-filter-pill ${statusFilter === st ? "active" : ""}`}
               onClick={() => setStatusFilter(st)}
             >
-              {st}
+              {getStatusLabel(st)}
             </button>
           ))}
         </div>
 
-        {isWorker && (
+        {isManager && (
           <div className="community-date-filter">
             <input
               type="date"
               className="community-input community-input-sm"
-              aria-label="Filter by preferred date"
+              aria-label={t("apptExtra.dateLabel")}
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
             />
@@ -303,7 +342,7 @@ export default function AppointmentsSection({
                 className="community-btn-ghost"
                 onClick={() => setDateFilter("")}
               >
-                Clear Date
+                {t("apptExtra.clearDate")}
               </button>
             )}
           </div>
@@ -314,14 +353,14 @@ export default function AppointmentsSection({
       {error && <p className="community-error-text">{error}</p>}
 
       {loading ? (
-        <div className="community-empty-state">Loading appointment requests...</div>
+        <div className="community-empty-state">{t("apptExtra.loadingList")}</div>
       ) : filteredAppointments.length === 0 ? (
         <div className="community-empty-state">
           {appointments.length === 0
-            ? isWorker
-              ? "No appointment requests have been submitted yet."
-              : "You have not submitted any appointment requests yet."
-            : "No appointment requests match the selected filters."}
+            ? isManager
+              ? t("apptExtra.emptyWorker")
+              : t("apptExtra.emptyMember")
+            : t("apptExtra.emptyFilter")}
         </div>
       ) : (
         <div className="community-cards-list">
@@ -335,37 +374,41 @@ export default function AppointmentsSection({
                     <h4 className="community-item-title">{appt.facilityName || "Healthcare Facility"}</h4>
                     <p className="community-item-meta">
                       {appt.facilityLocation ? `${appt.facilityLocation} • ` : ""}
-                      <strong>{appt.preferredDate}</strong> at{" "}
+                      <strong>{appt.preferredDate}</strong> •{" "}
                       <strong>{appt.preferredTime}</strong>
                     </p>
                   </div>
                   <span className={`community-status-badge status-${statusClass}`}>
-                    {appt.status}
+                    {getStatusLabel(appt.status)}
                   </span>
                 </div>
 
-                {isWorker && (
+                {isManager && (
                   <p className="community-item-member">
-                    Member: <strong>{appt.memberName || "Community Member"}</strong>
+                    {t("apptExtra.memberLabel")} <strong>{appt.memberName || "Community Member"}</strong>
                     {appt.memberEmail ? ` (${appt.memberEmail})` : ""}
                   </p>
                 )}
 
-                <p className="community-item-reason">Reason: {appt.reason}</p>
+                <p className="community-item-reason">
+                  {t("apptExtra.reasonPrefix")} {appt.reason}
+                </p>
 
                 {appt.status === "Rejected" && appt.rejectionReason && (
                   <p className="community-rejection-note">
-                    Rejection reason: {appt.rejectionReason}
+                    {t("apptExtra.rejectionPrefix")} {appt.rejectionReason}
                   </p>
                 )}
 
                 <div className="community-item-footer">
                   <span className="community-item-timestamp">
-                    Requested {appt.createdAt ? new Date(appt.createdAt).toLocaleDateString() : ""}
+                    {t("apptExtra.requestedOn", {
+                      date: appt.createdAt ? new Date(appt.createdAt).toLocaleDateString() : "",
+                    })}
                   </span>
 
                   <div className="community-item-actions">
-                    {!isWorker && appt.status === "Pending" && (
+                    {!isManager && appt.status === "Pending" && (
                       confirmCancelId === appt.id ? (
                         <>
                           <button
@@ -374,7 +417,7 @@ export default function AppointmentsSection({
                             disabled={isBusy}
                             onClick={() => handleCancelPending(appt.id)}
                           >
-                            {isBusy ? "Cancelling..." : "Confirm Cancel"}
+                            {isBusy ? t("apptExtra.cancelling") : t("apptExtra.confirmCancel")}
                           </button>
                           <button
                             type="button"
@@ -382,7 +425,7 @@ export default function AppointmentsSection({
                             disabled={isBusy}
                             onClick={() => setConfirmCancelId(null)}
                           >
-                            Keep
+                            {t("apptExtra.keep")}
                           </button>
                         </>
                       ) : (
@@ -392,12 +435,12 @@ export default function AppointmentsSection({
                           disabled={isBusy}
                           onClick={() => setConfirmCancelId(appt.id)}
                         >
-                          Cancel Request
+                          {t("apptExtra.cancelRequest")}
                         </button>
                       )
                     )}
 
-                    {isWorker && appt.status === "Pending" && (
+                    {isManager && appt.status === "Pending" && (
                       <>
                         <button
                           type="button"
@@ -405,7 +448,7 @@ export default function AppointmentsSection({
                           disabled={isBusy}
                           onClick={() => handleWorkerStatusChange(appt.id, "Approved")}
                         >
-                          {isBusy ? "Updating..." : "Approve"}
+                          {isBusy ? t("apptExtra.updating") : t("apptExtra.approve")}
                         </button>
                         <button
                           type="button"
@@ -417,30 +460,30 @@ export default function AppointmentsSection({
                             setActionError("");
                           }}
                         >
-                          Reject
+                          {t("apptExtra.reject")}
                         </button>
                       </>
                     )}
 
-                    {isWorker && appt.status === "Approved" && (
+                    {isManager && appt.status === "Approved" && (
                       <button
                         type="button"
                         className="community-btn-primary"
                         disabled={isBusy}
                         onClick={() => handleWorkerStatusChange(appt.id, "Completed")}
                       >
-                        {isBusy ? "Updating..." : "Mark Completed"}
+                        {isBusy ? t("apptExtra.updating") : t("apptExtra.markCompleted")}
                       </button>
                     )}
                   </div>
                 </div>
 
-                {isWorker && rejectingId === appt.id && (
+                {isManager && rejectingId === appt.id && (
                   <div className="community-reject-box">
                     <input
                       type="text"
                       className="community-input"
-                      placeholder="Enter reason for rejection..."
+                      placeholder={t("apptExtra.rejectPlaceholder")}
                       maxLength={300}
                       value={rejectionReason}
                       onChange={(e) => setRejectionReason(e.target.value)}

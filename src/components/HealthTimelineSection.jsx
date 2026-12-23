@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 
 const TYPE_FILTERS = [
   { id: "all", label: "All Events" },
@@ -37,6 +38,7 @@ export default function HealthTimelineSection({
   error = "",
   onViewSource,
 }) {
+  const { t } = useLanguage();
   const [typeFilter, setTypeFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -89,7 +91,7 @@ export default function HealthTimelineSection({
     <div className="community-section-block feature-theme-violet">
       <div className="community-section-header">
         <div>
-          <h3>My Health Timeline</h3>
+          <h3>{t("timeline.title")}</h3>
           <p className="community-section-subtitle">
             Your private chronological history of health records, reports, completed appointments,
             and recorded camp attendance.

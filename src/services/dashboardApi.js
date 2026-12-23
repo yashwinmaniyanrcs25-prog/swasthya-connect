@@ -47,10 +47,11 @@ export function fetchUserProfile(signal) {
   return requestJson("/api/users/profile", { method: "GET", signal });
 }
 
-export function fetchFacilities({ search = "", type = "All" } = {}, signal) {
+export function fetchFacilities({ search = "", type = "All", activeOnly = false } = {}, signal) {
   const params = new URLSearchParams();
   if (search.trim()) params.set("search", search.trim());
   if (type && type !== "All") params.set("type", type);
+  if (activeOnly) params.set("activeOnly", "true");
   const qs = params.toString();
   return requestJson(`/api/facilities${qs ? `?${qs}` : ""}`, { method: "GET", signal });
 }
@@ -86,6 +87,13 @@ export function createCamp(payload) {
   });
 }
 
+export function updateCamp(id, payload) {
+  return requestJson(`/api/camps/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function deleteCamp(id) {
   return requestJson(`/api/camps/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -103,10 +111,14 @@ export function createReport(payload) {
   });
 }
 
-export function updateReportStatus(id, status) {
+export function updateReportStatus(id, statusOrPayload) {
+  const body =
+    typeof statusOrPayload === "string"
+      ? { status: statusOrPayload }
+      : statusOrPayload || {};
   return requestJson(`/api/reports/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(body),
   });
 }
 
@@ -663,4 +675,23 @@ export async function downloadMedicalDocument(id, fallbackFilename = "document")
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+export function fetchCommunityAnalytics(signal) {
+  return requestJson("/api/community/analytics", { method: "GET", signal });
+}
+
+export function analyzeMedicalDocument(id, { consent = false, preferredLanguage = "en" } = {}) {
+  return requestJson(`/api/documents/${encodeURIComponent(id)}/analyze`, {
+    method: "POST",
+    body: JSON.stringify({ consent, preferredLanguage }),
+  });
+}
+
+export function fetchMedicalDocumentAnalysis(id, signal) {
+  return requestJson(`/api/documents/${encodeURIComponent(id)}/analysis`, {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
 }

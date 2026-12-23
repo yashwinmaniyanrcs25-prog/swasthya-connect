@@ -49,10 +49,10 @@ router.get("/feedback-complaints", requireAuth, async (req, res) => {
   try {
     let items = await listDocuments(
       COLLECTIONS.feedbackComplaints,
-      req.user.role !== "worker" ? { memberId: req.user.uid } : {},
+      req.user.role === "member" ? { memberId: req.user.uid } : {},
       { sort: { createdAt: -1 } }
     );
-    if (req.user.role !== "worker") {
+    if (req.user.role === "member") {
       items = items.filter((item) => item.memberId === req.user.uid);
     }
 
@@ -94,7 +94,7 @@ router.get("/feedback-complaints/:id", requireAuth, async (req, res) => {
     if (!item) {
       return res.status(404).json({ success: false, message: "Submission not found." });
     }
-    if (req.user.role !== "worker" && item.memberId !== req.user.uid) {
+    if (req.user.role === "member" && item.memberId !== req.user.uid) {
       return res.status(403).json({
         success: false,
         message: "Not authorized to view this submission.",
@@ -257,7 +257,7 @@ router.patch("/feedback-complaints/:id", requireAuth, async (req, res) => {
       });
     }
 
-    if (req.user.role !== "worker") {
+    if (req.user.role !== "worker" && req.user.role !== "admin") {
       return res.status(403).json({ success: false, message: "Forbidden." });
     }
 
@@ -298,7 +298,7 @@ router.patch("/feedback-complaints/:id", requireAuth, async (req, res) => {
         ...(current.statusHistory || []),
         {
           status,
-          changedByRole: "worker",
+          changedByRole: req.user.role,
           note: trimmedResolution || trimmedRejection || `Marked as ${status}`,
           changedAt: nowIso,
         },
@@ -337,7 +337,7 @@ router.post("/feedback-complaints/:id/responses", requireAuth, async (req, res) 
     if (!current) {
       return res.status(404).json({ success: false, message: "Submission not found." });
     }
-    if (req.user.role !== "worker" && current.memberId !== req.user.uid) {
+    if (req.user.role !== "worker" && req.user.role !== "admin" && current.memberId !== req.user.uid) {
       return res.status(403).json({ success: false, message: "Not authorized." });
     }
     if (current.status === "Closed" || current.status === "Withdrawn") {

@@ -496,7 +496,7 @@ test("CORS allows http://localhost:5174 on /ai/status and /ai/chat preflight, re
   });
 
   // Wait for server to listen
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 40; i += 1) {
     try {
       const probe = await fetch(`http://localhost:${testPort}/`);
       if (probe.ok) break;

@@ -148,13 +148,40 @@ export async function createAuditLogRecord({
   return entry;
 }
 
+export const VALID_FACILITY_TYPES = new Set([
+  "Hospital",
+  "PHC",
+  "CHC",
+  "Community Health Centre",
+  "Clinic",
+  "Pharmacy",
+  "Diagnostic Centre",
+  "Health Centre",
+]);
+
+export function isFacilityActive(fac) {
+  if (!fac || typeof fac !== "object") return false;
+  if (fac.isActive === false) return false;
+  return String(fac.status || "Available").trim().toLowerCase() !== "inactive";
+}
+
+export function isGenuineFacility(fac) {
+  if (!fac || typeof fac !== "object") return false;
+  const name = String(fac.name || "").trim();
+  const type = String(fac.type || "").trim();
+  if (!name || !type) return false;
+  if (/\b(camp|checking)\b/i.test(name)) return false;
+  return VALID_FACILITY_TYPES.has(type);
+}
+
 export async function computeOverviewStatsMongo() {
-  const [facilities, camps, reports, healthRecords] = await Promise.all([
+  const [allFacilities, camps, reports, healthRecords] = await Promise.all([
     listDocuments(COLLECTIONS.facilities, {}, { sort: { createdAt: -1 } }),
     listDocuments(COLLECTIONS.camps, {}, { sort: { createdAt: -1 } }),
     listDocuments(COLLECTIONS.reports, {}, { sort: { createdAt: -1 } }),
     listDocuments(COLLECTIONS.healthRecords, {}, { sort: { createdAt: -1 } }),
   ]);
+  const facilities = allFacilities.filter(isGenuineFacility);
 
   const activeCamps = camps.filter(
     (c) => c.status !== "cancelled" && c.status !== "completed"
@@ -177,11 +204,11 @@ export async function computeOverviewStatsMongo() {
     }
   }
 
-  const resolvedReports = reports.filter((r) => r.status === "resolved").length;
-  const pendingReports = reports.length - resolvedReports;
-  const healthConcerns = reports.filter(
-    (r) => !r.category || r.category === "concern"
+  const resolvedReports = reports.filter(
+    (r) => String(r.status || "").toLowerCase() === "resolved"
   ).length;
+  const pendingReports = reports.length - resolvedReports;
+  const healthConcerns = reports.length;
   const measurementsCount = healthRecords.filter(
     (hr) => hr.type === "measurement"
   ).length;

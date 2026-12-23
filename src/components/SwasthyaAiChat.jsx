@@ -3,6 +3,8 @@ import { apiUrl } from "../config/api";
 import { isDemoModeEnabled } from "../config/demoMode.js";
 import { handleDemoAiRequest } from "../demo/demoApiHandler.js";
 import TactileButton from "./ui/TactileButton";
+import LanguageSelector from "./ui/LanguageSelector";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   BandageIcon,
   BrandMarkIcon,
@@ -165,6 +167,7 @@ export default function SwasthyaAiChat({
   onBackToDashboard,
   onSignOut,
 }) {
+  const { language, t } = useLanguage();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -260,9 +263,7 @@ export default function SwasthyaAiChat({
     }
 
     if (!consentGiven) {
-      setErrorBanner(
-        "Please review the privacy notice below and confirm your consent before sending a message."
-      );
+      setErrorBanner(t("ai.consentRequiredError"));
       return;
     }
 
@@ -297,6 +298,7 @@ export default function SwasthyaAiChat({
           message: text,
           history: historyPayload,
           consent: true,
+          preferredLanguage: language,
         });
         responseOk = demoRes.ok;
         data = demoRes.data;
@@ -310,6 +312,7 @@ export default function SwasthyaAiChat({
             message: text,
             history: historyPayload,
             consent: true,
+            preferredLanguage: language,
           }),
         });
 
@@ -410,9 +413,7 @@ export default function SwasthyaAiChat({
     if (isSending) return;
     if (!consentGiven) {
       setInput(promptText);
-      setErrorBanner(
-        "Quick prompt loaded below. Please check the privacy consent box before sending."
-      );
+      setErrorBanner(t("ai.quickPromptLoadedError"));
       textareaRef.current?.focus();
       return;
     }
@@ -424,7 +425,7 @@ export default function SwasthyaAiChat({
       return (
         <span className="ai-status-pill status-checking">
           <span className="ai-status-dot" />
-          Checking AI status...
+          {t("common.loading")}
         </span>
       );
     }
@@ -432,7 +433,7 @@ export default function SwasthyaAiChat({
       return (
         <span className="ai-status-pill status-offline">
           <span className="ai-status-dot" />
-          Backend Offline
+          {t("common.backendOffline")}
         </span>
       );
     }
@@ -440,14 +441,14 @@ export default function SwasthyaAiChat({
       return (
         <span className="ai-status-pill status-unconfigured">
           <span className="ai-status-dot" />
-          AI Not Configured
+          {t("common.unavailable")}
         </span>
       );
     }
     return (
       <span className="ai-status-pill status-online">
         <span className="ai-status-dot" />
-        Online · Groq AI
+        {t("common.online")} · Groq AI
       </span>
     );
   };
@@ -474,31 +475,32 @@ export default function SwasthyaAiChat({
             onClick={() => onNavigateHome("overview")}
           >
             <OverviewIcon />
-            <span>Overview</span>
+            <span>{t("nav.overview")}</span>
           </button>
 
           <button className="nav-link" onClick={onOpenFacilities}>
             <FacilityIcon />
-            <span>Facilities</span>
+            <span>{t("nav.facilities")}</span>
           </button>
 
           <button className="nav-link" onClick={() => onNavigateHome("camps")}>
             <CampIcon />
-            <span>Camps</span>
+            <span>{t("nav.camps")}</span>
           </button>
 
           <button className="nav-link" onClick={() => onNavigateHome("reports")}>
             <ReportIcon />
-            <span>Reports</span>
+            <span>{t("nav.concerns")}</span>
           </button>
 
           <button className="nav-link nav-link-ai active" aria-current="page">
             <AiSparkIcon />
-            <span>Swasthya AI</span>
+            <span>{t("nav.swasthyaAi")}</span>
           </button>
         </div>
 
         <div className="nav-right">
+          <LanguageSelector compact />
           {isSignedIn && userProfile ? (
             <>
               <div className="auth-user-chip" title={userProfile.email}>
@@ -509,15 +511,15 @@ export default function SwasthyaAiChat({
                 className="nav-dashboard-btn"
                 onClick={onBackToDashboard}
               >
-                Dashboard
+                {t("nav.dashboard")}
               </button>
               <button className="signin-button" onClick={onSignOut}>
-                Logout →
+                {t("nav.signOut")} →
               </button>
             </>
           ) : (
             <TactileButton variant="primary" size="sm" className="signin-button" onClick={onOpenSignIn}>
-              Sign In →
+              {t("nav.signIn")} →
             </TactileButton>
           )}
         </div>
@@ -533,7 +535,7 @@ export default function SwasthyaAiChat({
             </div>
             <div>
               <div className="ai-title-row">
-                <h1>Swasthya AI Guide</h1>
+                <h1>{t("ai.title")}</h1>
                 {renderStatusPill()}
                 {detectedLanguage && (
                   <span
@@ -546,7 +548,7 @@ export default function SwasthyaAiChat({
                 )}
               </div>
               <p className="ai-subtitle">
-                Your Personal Health Information Assistant
+                {t("ai.subtitle")}
               </p>
             </div>
           </div>
@@ -558,7 +560,7 @@ export default function SwasthyaAiChat({
               onClick={handleNewConversation}
               disabled={isSending}
             >
-              + New Conversation
+              + {t("ai.newChat")}
             </button>
             <button
               type="button"
@@ -566,22 +568,15 @@ export default function SwasthyaAiChat({
               onClick={handleClearConversation}
               disabled={isSending || messages.length === 0}
             >
-              Clear Conversation
+              {t("ai.clearChat")}
             </button>
           </div>
         </header>
 
         {/* PRIVACY & CONSENT BAR */}
-        <section className="ai-privacy-card" aria-label="Privacy and consent">
+        <section className="ai-privacy-card" aria-label={t("ai.privacyTitle")}>
           <div className="ai-privacy-text">
-            <strong>Privacy &amp; External AI Processing Notice:</strong>{" "}
-            Messages you submit are sent to our backend and processed by{" "}
-            <span>Groq</span> (an external AI provider) under Groq&apos;s API
-            privacy terms. Conversation history is kept only in temporary
-            browser memory and is removed when you clear or start a new
-            conversation. Do not enter your full name, phone number, exact home
-            address, or personal identifiers. Swasthya AI provides general
-            health information, not a medical diagnosis.
+            <strong>{t("ai.privacyTitle")}</strong> {t("ai.privacyBody")}
           </div>
 
           <label className="ai-consent-label">
@@ -593,10 +588,7 @@ export default function SwasthyaAiChat({
                 if (e.target.checked) setErrorBanner("");
               }}
             />
-            <span>
-              I understand and consent to sending my symptom description to
-              Groq AI for informational health guidance.
-            </span>
+            <span>{t("ai.consentLabel")}</span>
           </label>
         </section>
 
@@ -606,33 +598,35 @@ export default function SwasthyaAiChat({
             <div className="ai-welcome">
               <div className="ai-welcome-badge">
                 <AiSparkIcon />
-                <span>Informational Health Guidance</span>
+                <span>{t("ai.welcomeBadge")}</span>
               </div>
-              <h2>How can I help you today?</h2>
+              <h2>{t("ai.emptyTitle")}</h2>
               <p>
-                Describe what you&apos;re experiencing. Swasthya AI can help you
-                understand possible explanations, recognise warning signs and
-                identify appropriate next steps.
+                {t("ai.emptySubtitle")}
               </p>
 
               <div className="ai-quick-grid">
-                {QUICK_PROMPTS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="ai-quick-card"
-                    onClick={() => handleQuickPrompt(item.prompt)}
-                    disabled={isSending}
-                  >
-                    <span className="ai-quick-icon" aria-hidden="true">
-                      {item.icon}
-                    </span>
-                    <span className="ai-quick-title">{item.title}</span>
-                    <span className="ai-quick-arrow" aria-hidden="true">
-                      →
-                    </span>
-                  </button>
-                ))}
+                {QUICK_PROMPTS.map((item) => {
+                  const localizedTitle = t(`ai.prompts.${item.id}`);
+                  const localizedPrompt = t(`ai.promptMessages.${item.id}`);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="ai-quick-card"
+                      onClick={() => handleQuickPrompt(localizedPrompt || item.prompt)}
+                      disabled={isSending}
+                    >
+                      <span className="ai-quick-icon" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                      <span className="ai-quick-title">{localizedTitle || item.title}</span>
+                      <span className="ai-quick-arrow" aria-hidden="true">
+                        →
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -656,7 +650,7 @@ export default function SwasthyaAiChat({
                         <AiSparkIcon />
                       </div>
                       <div className="ai-bubble-error">
-                        <strong>Unable to complete request</strong>
+                        <strong>{t("ai.requestErrorTitle")}</strong>
                         <p>{msg.text}</p>
                         <span className="ai-msg-time">{msg.timestamp}</span>
                       </div>
@@ -694,7 +688,7 @@ export default function SwasthyaAiChat({
                             onClick={onOpenFacilities}
                           >
                             <FacilityIcon size={14} />
-                            <span>View Nearby Facilities</span>
+                            <span>{t("ai.viewNearbyFacilities")}</span>
                           </button>
                         </div>
 
@@ -821,7 +815,7 @@ export default function SwasthyaAiChat({
                       <span />
                       <span />
                     </span>
-                    <span>Swasthya AI is reviewing your message...</span>
+                    <span>{t("ai.typingLabel")}</span>
                   </div>
                 </div>
               )}
@@ -847,10 +841,10 @@ export default function SwasthyaAiChat({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Describe your symptoms or ask a health question... (Enter to send, Shift + Enter for new line)"
+              placeholder={t("ai.placeholder")}
               maxLength={1000}
               disabled={isSending}
-              aria-label="Message Swasthya AI"
+              aria-label={t("ai.title")}
             />
             <button
               type="button"
@@ -858,14 +852,11 @@ export default function SwasthyaAiChat({
               onClick={() => sendMessage()}
               disabled={isSending || !input.trim()}
             >
-              {isSending ? "Sending..." : "Send ↑"}
+              {isSending ? t("ai.sending") : `${t("ai.send")} ↑`}
             </button>
           </div>
           <div className="ai-composer-meta">
-            <span>
-              In an emergency, call <strong>112</strong> immediately rather than
-              waiting for an AI reply.
-            </span>
+            <span>{t("ai.disclaimerShort")}</span>
             <span>{input.length}/1000</span>
           </div>
         </footer>

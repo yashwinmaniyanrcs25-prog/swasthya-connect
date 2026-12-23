@@ -61,17 +61,19 @@ body,
 /* 2. NAVIGATION BARS (HOME, WORKER, MEMBER, ADMIN, FACILITIES) */
 .navbar,
 .worker-navbar,
-.member-navbar {
+.member-navbar,
+.ai-top-navbar {
   position: sticky;
   top: 0;
   z-index: 1000;
   width: 100%;
-  min-height: 78px;
+  min-height: 70px;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  padding: 14px 6% !important;
+  gap: 16px;
+  padding: 10px 3% !important;
   background: rgba(8, 8, 8, 0.94) !important;
   border: none !important;
   border-bottom: 1px solid var(--sc-border-default) !important;
@@ -79,6 +81,7 @@ body,
   backdrop-filter: none !important;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) !important;
   margin: 0 !important;
+  box-sizing: border-box;
 }
 
 .brand,
@@ -86,14 +89,17 @@ body,
 .member-brand {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .brand-icon,
 .worker-brand-icon,
 .member-brand-icon {
-  width: 42px !important;
-  height: 42px !important;
+  width: 38px !important;
+  height: 38px !important;
+  flex-shrink: 0;
   border-radius: var(--sc-radius-sm) !important;
   background: var(--sc-bg-elevated) !important;
   border: 1px solid var(--sc-border-strong) !important;
@@ -107,7 +113,7 @@ body,
 .worker-brand strong,
 .member-brand strong {
   font-family: var(--sc-font-sans);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -120,7 +126,7 @@ body,
 .worker-brand span,
 .member-brand span {
   font-family: var(--sc-font-mono);
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--sc-text-muted) !important;
@@ -132,8 +138,19 @@ body,
 .member-nav-links {
   display: flex;
   align-items: center;
-  gap: 8px !important;
-  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px !important;
+  flex-wrap: nowrap !important;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nav-links::-webkit-scrollbar,
+.worker-nav-links::-webkit-scrollbar,
+.member-nav-links::-webkit-scrollbar {
+  display: none;
 }
 
 .nav-link,
@@ -141,16 +158,27 @@ body,
 .member-nav-links button {
   display: inline-flex !important;
   align-items: center;
-  gap: 8px;
-  padding: 10px 16px !important;
+  gap: 6px;
+  padding: 8px 11px !important;
   border-radius: var(--sc-radius-sm) !important;
   background: transparent !important;
   border: 1px solid transparent !important;
   color: var(--sc-text-secondary) !important;
-  font-size: 14px !important;
+  font-size: 13px !important;
   font-weight: 500 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
   box-shadow: none !important;
   transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease !important;
+}
+
+.nav-link svg,
+.worker-nav-links button svg,
+.member-nav-links button svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 .nav-link:hover,
@@ -190,7 +218,15 @@ body,
 .member-nav-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.nav-right > *,
+.worker-nav-actions > *,
+.member-nav-actions > * {
+  flex-shrink: 0;
 }
 
 .notification-btn,
@@ -2004,14 +2040,34 @@ textarea:not(.sc-bare-input),
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
 }
 
-/* Responsive Sticky Navigation Wrapping */
-@media (max-width: 900px) {
+/* Compact desktop tuning for 1280px–1440px and Tamil labels */
+@media (max-width: 1360px) and (min-width: 961px) {
   .navbar,
   .worker-navbar,
   .member-navbar,
   .ai-top-navbar {
-    padding: 12px 4% !important;
     gap: 10px !important;
+    padding: 10px 2% !important;
+  }
+
+  .nav-link,
+  .worker-nav-links button,
+  .member-nav-links button {
+    padding: 7px 9px !important;
+    font-size: 12.5px !important;
+    gap: 5px !important;
+  }
+}
+
+/* Responsive Sticky Navigation Wrapping (Tablet & Mobile) */
+@media (max-width: 960px) {
+  .navbar,
+  .worker-navbar,
+  .member-navbar,
+  .ai-top-navbar {
+    flex-wrap: wrap !important;
+    padding: 10px 4% !important;
+    gap: 8px !important;
   }
 
   .nav-links,
@@ -2019,8 +2075,10 @@ textarea:not(.sc-bare-input),
   .member-nav-links {
     order: 3;
     width: 100%;
+    flex: 1 0 100%;
+    justify-content: flex-start;
     overflow-x: auto;
-    flex-wrap: nowrap;
+    flex-wrap: nowrap !important;
     padding-top: 6px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     scrollbar-width: none;
@@ -2209,4 +2267,315 @@ textarea:not(.sc-bare-input),
   .admin-metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
+}
+
+/* ==========================================================================
+   COHESIVE DASHBOARD HEADING ALIGNMENT & LAYOUT RHYTHM
+   ========================================================================== */
+.sc-hero,
+.dashboard > .cards,
+.dashboard > .main-grid,
+.dashboard > .panel.community,
+.dashboard > .panel.sources,
+.dashboard > footer,
+.worker-main,
+.member-main {
+  width: min(1400px, 92%) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+.panel-header,
+.dashboard-hub-header,
+.worker-welcome,
+.member-welcome {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 20px !important;
+}
+
+.panel-header h2,
+.dashboard-hub-header h2,
+.hub-main-heading {
+  margin-top: 0 !important;
+  margin-bottom: 6px !important;
+  text-align: left !important;
+}
+
+.panel-header p,
+.dashboard-hub-header p,
+.hub-main-subtitle {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  text-align: left !important;
+}
+
+@media (max-width: 768px) {
+  .panel-header,
+  .dashboard-hub-header,
+  .worker-welcome,
+  .member-welcome {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+}
+
+/* ==========================================================================
+   MEDICAL DOCUMENT VAULT — AI REPORT ANALYSIS PANEL & CONSENT MODAL
+   ========================================================================== */
+.vault-ai-btn {
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  color: #ffffff !important;
+}
+
+.vault-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.vault-modal-card {
+  width: min(560px, 100%);
+  padding: 26px;
+  border-radius: 12px;
+  background: #111113;
+  border: 1px solid #383838;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vault-modal-card h4 {
+  margin: 0;
+  font-size: 20px;
+  color: #ffffff;
+}
+
+.vault-modal-subtitle {
+  margin: 0;
+  font-size: 14px;
+  color: #a0a0a0;
+  line-height: 1.5;
+}
+
+.vault-modal-doc-name {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #1a1a1d;
+  border: 1px solid #2e2e32;
+  font-family: var(--sc-font-mono);
+  font-size: 12px;
+  color: #f5f5f5;
+}
+
+.vault-consent-points {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  color: #bdbdbd;
+  line-height: 1.5;
+}
+
+.vault-consent-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid #333;
+  font-size: 13px;
+  color: #f5f5f5;
+  cursor: pointer;
+}
+
+.vault-processing-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #d4d4d4;
+}
+
+.vault-modal-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.vault-analysis-panel {
+  margin-top: 24px;
+  padding: 24px;
+  border-radius: 12px;
+  background: rgba(16, 16, 19, 0.88);
+  border: 1px solid #363636;
+  border-top: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.vault-analysis-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.vault-analysis-header h4 {
+  margin: 6px 0 4px;
+  font-size: 22px;
+  color: #ffffff;
+}
+
+.vault-analysis-meta {
+  margin: 0;
+  font-size: 12px;
+  color: #888;
+  font-family: var(--sc-font-mono);
+}
+
+.vault-urgency-banner {
+  padding: 14px 16px;
+  border-radius: 8px;
+  border: 1px solid #3a3a3a;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.vault-urgency-banner.urgency-urgent {
+  border-color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.vault-urgency-banner p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #d0d0d0;
+}
+
+.vault-urgent-alert {
+  font-weight: 600;
+  color: #ffffff !important;
+}
+
+.vault-analysis-block h5 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: #ffffff;
+}
+
+.vault-analysis-block p {
+  margin: 0;
+  font-size: 14px;
+  color: #d0d0d0;
+  line-height: 1.6;
+}
+
+.vault-block-note {
+  margin-bottom: 10px !important;
+  font-size: 12px !important;
+  color: #888 !important;
+}
+
+.vault-findings-table-wrap {
+  overflow-x: auto;
+}
+
+.vault-findings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.vault-findings-table th,
+.vault-findings-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #262626;
+}
+
+.vault-findings-table th {
+  color: #a0a0a0;
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.vault-status-chip {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid #444;
+  color: #e5e5e5;
+}
+
+.vault-status-chip.status-high,
+.vault-status-chip.status-low,
+.vault-status-chip.status-abnormal {
+  background: #f5f5f5;
+  color: #080808;
+  border-color: #ffffff;
+  font-weight: 600;
+}
+
+.vault-abnormal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vault-abnormal-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #17171a;
+  border: 1px solid #2e2e32;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-terms-list,
+.vault-questions-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: #d0d0d0;
+  line-height: 1.5;
+}
+
+.vault-analysis-safety {
+  padding: 14px 16px;
+  border-radius: 8px;
+  border: 1px solid #303030;
+  background: rgba(10, 10, 12, 0.8);
+  font-size: 13px;
+  color: #a0a0a0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-analysis-safety strong {
+  color: #f5f5f5;
+}
+
+.vault-analysis-safety p {
+  margin: 0;
+  line-height: 1.5;
 }

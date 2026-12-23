@@ -175,6 +175,7 @@ For a standalone public frontend demonstration on **Vercel** (without deploying 
 - **Build Command:** `npm run build`
 - **Output Directory:** `dist`
 
+
 ### Vercel Environment Variables
 Add the following in **Project Settings → Environment Variables**:
 - `VITE_DEMO_MODE` = `true` *(enables realistic fictional demo data across dashboards, facilities, appointments, health education, document vault, and Swasthya AI without a live backend)*

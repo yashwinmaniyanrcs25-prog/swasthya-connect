@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   createFamilyProfile,
   deleteFamilyProfile,
@@ -26,6 +27,7 @@ export default function FamilyProfilesSection({
   onRefresh,
   onNotify,
 }) {
+  const { t } = useLanguage();
   const todayStr = useMemo(() => getTodayDateString(), []);
 
   // Profile create/edit form
@@ -226,7 +228,7 @@ export default function FamilyProfilesSection({
     <div className="community-section-block feature-theme-indigo">
       <div className="community-section-header">
         <div>
-          <h3>Family Health Profiles</h3>
+          <h3>{t("family.title")}</h3>
           <p className="community-section-subtitle">
             Manage family profiles securely. Adult records are never shared without explicit
             account-owner invitation consent.

@@ -61,7 +61,7 @@ router.get("/appointments", requireAuth, async (req, res) => {
   try {
     let items = await listDocuments(
       COLLECTIONS.appointments,
-      req.user.role !== "worker" ? { memberId: req.user.uid } : {},
+      req.user.role === "member" ? { memberId: req.user.uid } : {},
       { sort: { createdAt: -1 } }
     );
 
@@ -95,7 +95,7 @@ router.get("/appointments/:id", requireAuth, async (req, res) => {
     if (!appt) {
       return res.status(404).json({ success: false, message: "Appointment request not found." });
     }
-    if (req.user.role !== "worker" && appt.memberId !== req.user.uid) {
+    if (req.user.role === "member" && appt.memberId !== req.user.uid) {
       return res.status(403).json({
         success: false,
         message: "Not authorized to view this appointment request.",
@@ -145,6 +145,13 @@ router.post("/appointments", requireAuth, requireRole("member"), async (req, res
       return res.status(404).json({
         success: false,
         message: "Selected healthcare facility was not found.",
+      });
+    }
+    if (facility.isActive === false || String(facility.status || "").toLowerCase() === "inactive") {
+      return res.status(400).json({
+        success: false,
+        code: "FACILITY_INACTIVE",
+        message: "Selected healthcare facility is currently inactive and cannot accept new appointments.",
       });
     }
 
@@ -237,7 +244,7 @@ router.patch("/appointments/:id/status", requireAuth, async (req, res) => {
           message: "Members can only cancel their own Pending appointment requests.",
         });
       }
-    } else if (req.user.role === "worker") {
+    } else if (req.user.role === "worker" || req.user.role === "admin") {
       const allowedTransitions = {
         Pending: new Set(["Approved", "Rejected"]),
         Approved: new Set(["Completed", "Cancelled"]),
@@ -273,7 +280,7 @@ router.patch("/appointments/:id/status", requireAuth, async (req, res) => {
       ...patch,
     };
 
-    if (req.user.role === "worker") {
+    if (req.user.role === "worker" || req.user.role === "admin") {
       await createNotificationRecord({
         title: `Appointment ${status}`,
         message: `Your appointment request at ${current.facilityName} (${current.preferredDate}) is now ${status}.${trimmedRejection ? ` Reason: ${trimmedRejection}` : ""}`,
@@ -309,7 +316,7 @@ router.delete("/appointments/:id", requireAuth, async (req, res) => {
     if (!current) {
       return res.status(404).json({ success: false, message: "Appointment request not found." });
     }
-    if (req.user.role !== "worker" && current.memberId !== req.user.uid) {
+    if (req.user.role !== "worker" && req.user.role !== "admin" && current.memberId !== req.user.uid) {
       return res.status(403).json({ success: false, message: "Not authorized." });
     }
     if (current.status !== "Pending") {
@@ -346,7 +353,7 @@ router.get("/camp-registrations", requireAuth, async (req, res) => {
   try {
     let items = await listDocuments(
       COLLECTIONS.campRegistrations,
-      req.user.role !== "worker" ? { memberId: req.user.uid } : {},
+      req.user.role === "member" ? { memberId: req.user.uid } : {},
       { sort: { createdAt: -1 } }
     );
 
@@ -507,7 +514,7 @@ router.patch("/camp-registrations/:id/status", requireAuth, async (req, res) => 
           message: "Members can only cancel their own active registration.",
         });
       }
-    } else if (req.user.role === "worker") {
+    } else if (req.user.role === "worker" || req.user.role === "admin") {
       if (current.status !== "Registered" || (status !== "Completed" && status !== "Cancelled")) {
         return res.status(400).json({
           success: false,

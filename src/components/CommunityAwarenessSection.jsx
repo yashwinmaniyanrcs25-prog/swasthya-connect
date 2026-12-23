@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   cancelCampaignRegistration,
   fetchWorkerCampaignRegistrations,
@@ -29,6 +30,7 @@ export default function CommunityAwarenessSection({
   onRefresh,
   onNotify,
 }) {
+  const { t } = useLanguage();
   const isWorker = role === "worker";
 
   const [categoryFilter, setCategoryFilter] = useState("All");
@@ -115,7 +117,7 @@ export default function CommunityAwarenessSection({
     <div className="community-section-block feature-theme-sky">
       <div className="community-section-header">
         <div>
-          <h3>Community Health Awareness</h3>
+          <h3>{t("awareness.title")}</h3>
           <p className="community-section-subtitle">
             {isWorker
               ? "View published public-health awareness campaigns and manage attendance for campaigns assigned to you."

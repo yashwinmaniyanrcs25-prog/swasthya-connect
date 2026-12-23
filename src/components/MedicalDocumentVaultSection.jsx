@@ -1,7 +1,10 @@
 import React, { useMemo, useRef, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
+  analyzeMedicalDocument,
   deleteMedicalDocument,
   downloadMedicalDocument,
+  fetchMedicalDocumentAnalysis,
   updateMedicalDocument,
   uploadMedicalDocument,
 } from "../services/dashboardApi";
@@ -32,6 +35,7 @@ export default function MedicalDocumentVaultSection({
   onRefresh,
   onNotify,
 }) {
+  const { language, t } = useLanguage();
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [displayName, setDisplayName] = useState("");
@@ -49,6 +53,82 @@ export default function MedicalDocumentVaultSection({
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState("");
+
+  // AI Report Analysis state
+  const [consentTargetDoc, setConsentTargetDoc] = useState(null);
+  const [analysisConsentChecked, setAnalysisConsentChecked] = useState(false);
+  const [analyzingDocId, setAnalyzingDocId] = useState(null);
+  const [analysisError, setAnalysisError] = useState("");
+  const [activeAnalysis, setActiveAnalysis] = useState(null);
+  const [activeAnalysisDoc, setActiveAnalysisDoc] = useState(null);
+  const [activeAnalyzedAt, setActiveAnalyzedAt] = useState(null);
+  const [loadingAnalysisId, setLoadingAnalysisId] = useState(null);
+
+  const openConsentForAnalysis = (doc) => {
+    setAnalysisError("");
+    setAnalysisConsentChecked(false);
+    setConsentTargetDoc(doc);
+  };
+
+  const handleRunAnalysis = async () => {
+    if (!consentTargetDoc || !analysisConsentChecked) return;
+    const targetDoc = consentTargetDoc;
+    try {
+      setAnalyzingDocId(targetDoc.id);
+      setAnalysisError("");
+      const res = await analyzeMedicalDocument(targetDoc.id, {
+        consent: true,
+        preferredLanguage: language,
+      });
+      setConsentTargetDoc(null);
+      setAnalysisConsentChecked(false);
+      setActiveAnalysisDoc(res.document || targetDoc);
+      setActiveAnalysis(res.analysis);
+      setActiveAnalyzedAt(res.analyzedAt || new Date().toISOString());
+      if (typeof onRefresh === "function") {
+        await onRefresh();
+      }
+      if (typeof onNotify === "function") {
+        onNotify(t("reportAnalysis.panelTitle"));
+      }
+    } catch (err) {
+      setAnalysisError(err?.message || t("common.errorGeneric"));
+    } finally {
+      setAnalyzingDocId(null);
+    }
+  };
+
+  const handleViewSavedAnalysis = async (doc) => {
+    try {
+      setLoadingAnalysisId(doc.id);
+      setAnalysisError("");
+      const res = await fetchMedicalDocumentAnalysis(doc.id);
+      setActiveAnalysisDoc(res.document || doc);
+      setActiveAnalysis(res.analysis);
+      setActiveAnalyzedAt(res.analyzedAt || doc.analyzedAt || null);
+    } catch (err) {
+      setAnalysisError(err?.message || t("common.errorGeneric"));
+    } finally {
+      setLoadingAnalysisId(null);
+    }
+  };
+
+  const getStatusLabel = (status) => {
+    const map = {
+      normal: t("reportAnalysis.statusNormal"),
+      low: t("reportAnalysis.statusLow"),
+      high: t("reportAnalysis.statusHigh"),
+      abnormal: t("reportAnalysis.statusAbnormal"),
+      not_specified: t("reportAnalysis.statusNotSpecified"),
+    };
+    return map[status] || t("reportAnalysis.statusNotSpecified");
+  };
+
+  const getUrgencyLabel = (urgency) => {
+    if (urgency === "urgent") return t("reportAnalysis.urgencyUrgent");
+    if (urgency === "prompt_care") return t("reportAnalysis.urgencyPrompt");
+    return t("reportAnalysis.urgencyRoutine");
+  };
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -198,10 +278,9 @@ export default function MedicalDocumentVaultSection({
     <div className="community-section-block feature-theme-indigo">
       <div className="community-section-header">
         <div>
-          <h3>Medical Document Vault</h3>
+          <h3>{t("vault.title")}</h3>
           <p className="community-section-subtitle">
-            Private encrypted storage for your prescriptions, lab reports, scans, and vaccination
-            records (PDF, JPEG, PNG up to 10 MB each).
+            {t("vault.subtitle")}
           </p>
         </div>
         <div className="vault-usage-box">
@@ -216,25 +295,20 @@ export default function MedicalDocumentVaultSection({
       </div>
 
       <div className="reminder-safety-banner">
-        <span>
-          Privacy &amp; Offline Boundary: Vault documents are encrypted at rest (AES-256-GCM),
-          restricted strictly to your account, never exposed to Workers, Admins, or Family Profiles,
-          and never cached for offline access.
-        </span>
+        <span>{t("vault.privateNotice")}</span>
       </div>
 
       {!isOnline && (
         <div className="community-rejection-note">
-          You are currently offline. Internet connectivity is required to upload, download, edit, or
-          delete Medical Document Vault files.
+          {t("common.offline")}
         </div>
       )}
 
       <form className="community-form-card" onSubmit={handleUpload}>
-        <h4 className="community-item-title">Upload Document</h4>
+        <h4 className="community-item-title">{t("vault.uploadTitle")}</h4>
         <div className="community-form-grid">
           <label className="community-field">
-            <span>Select File (PDF, JPEG, PNG — max 10 MB) *</span>
+            <span>{t("vault.chooseFile")} *</span>
             <input
               ref={fileInputRef}
               type="file"
@@ -246,12 +320,12 @@ export default function MedicalDocumentVaultSection({
           </label>
 
           <label className="community-field">
-            <span>Display Name *</span>
+            <span>{t("vault.displayNameLabel")} *</span>
             <input
               type="text"
               className="community-input"
               maxLength={120}
-              placeholder="e.g. Blood Test Report Dec 2026"
+              placeholder={t("vault.displayNamePlaceholder")}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               disabled={uploading || !isOnline}
@@ -260,7 +334,7 @@ export default function MedicalDocumentVaultSection({
           </label>
 
           <label className="community-field">
-            <span>Category *</span>
+            <span>{t("vault.categoryLabel")} *</span>
             <select
               className="community-input"
               value={category}
@@ -289,14 +363,14 @@ export default function MedicalDocumentVaultSection({
 
         <div className="community-form-actions">
           <span className="community-hint-text">
-            File signatures are verified on the server before encryption.
+            {t("vault.encryptedBadge")}
           </span>
           <button
             type="submit"
             className="community-btn-primary"
             disabled={uploading || !isOnline}
           >
-            {uploading ? `Uploading (${uploadProgress}%)...` : "Upload & Encrypt Document"}
+            {uploading ? `${t("vault.uploading")} (${uploadProgress}%)` : t("vault.uploadButton")}
           </button>
         </div>
       </form>
@@ -306,7 +380,7 @@ export default function MedicalDocumentVaultSection({
           <input
             type="text"
             className="community-input community-input-sm"
-            placeholder="Search documents..."
+            placeholder={t("vault.searchPlaceholder")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -315,7 +389,7 @@ export default function MedicalDocumentVaultSection({
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
           >
-            <option value="All">All Categories</option>
+            <option value="All">{t("common.all")}</option>
             {DOCUMENT_CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -327,8 +401,8 @@ export default function MedicalDocumentVaultSection({
             value={sortOrder}
             onChange={(e) => setSortOrder(e.target.value)}
           >
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
+            <option value="newest">{t("vault.sortNewest")}</option>
+            <option value="oldest">{t("vault.sortOldest")}</option>
           </select>
         </div>
       </div>
@@ -337,12 +411,12 @@ export default function MedicalDocumentVaultSection({
       {error && <p className="community-error-text">{error}</p>}
 
       {loading ? (
-        <div className="community-empty-state">Loading medical documents...</div>
+        <div className="community-empty-state">{t("common.loading")}</div>
       ) : filteredDocs.length === 0 ? (
         <div className="community-empty-state">
           {documents.length === 0
-            ? "Your Medical Document Vault is empty. Upload a PDF, JPEG, or PNG above."
-            : "No documents match your search or category filter."}
+            ? t("vault.emptySubtitle")
+            : t("common.noData")}
         </div>
       ) : (
         <div className="community-cards-list">
@@ -388,14 +462,14 @@ export default function MedicalDocumentVaultSection({
                         disabled={isBusy || !editName.trim()}
                         onClick={() => handleSaveEdit(doc.id)}
                       >
-                        Save Metadata
+                        {t("common.saveChanges")}
                       </button>
                       <button
                         type="button"
                         className="community-btn-ghost"
                         onClick={() => setEditingDocId(null)}
                       >
-                        Cancel
+                        {t("common.cancel")}
                       </button>
                     </div>
                   </div>
@@ -406,11 +480,35 @@ export default function MedicalDocumentVaultSection({
                   <div className="community-item-actions">
                     <button
                       type="button"
+                      className="community-btn-secondary vault-ai-btn"
+                      disabled={isBusy || !isOnline || analyzingDocId === doc.id}
+                      onClick={() => openConsentForAnalysis(doc)}
+                    >
+                      {analyzingDocId === doc.id
+                        ? t("reportAnalysis.analyzingBtn")
+                        : doc.hasAnalysis
+                          ? t("reportAnalysis.reanalyzeBtn")
+                          : t("reportAnalysis.analyzeBtn")}
+                    </button>
+                    {doc.hasAnalysis && (
+                      <button
+                        type="button"
+                        className="community-btn-ghost"
+                        disabled={isBusy || loadingAnalysisId === doc.id}
+                        onClick={() => handleViewSavedAnalysis(doc)}
+                      >
+                        {loadingAnalysisId === doc.id
+                          ? t("common.loading")
+                          : t("reportAnalysis.viewSavedBtn")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
                       className="community-btn-primary"
                       disabled={isBusy || !isOnline}
                       onClick={() => handleDownload(doc)}
                     >
-                      {isBusy ? "Decrypting..." : "Download"}
+                      {isBusy ? t("common.loading") : t("vault.download")}
                     </button>
                     <button
                       type="button"
@@ -458,6 +556,212 @@ export default function MedicalDocumentVaultSection({
             );
           })}
         </div>
+      )}
+
+      {analysisError && !consentTargetDoc && (
+        <div className="community-rejection-note" role="alert" style={{ marginTop: "16px" }}>
+          {analysisError}
+        </div>
+      )}
+
+      {/* EXPLICIT CONSENT MODAL FOR AI REPORT ANALYSIS */}
+      {consentTargetDoc && (
+        <div className="vault-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="vault-consent-title">
+          <div className="vault-modal-card">
+            <h4 id="vault-consent-title">{t("reportAnalysis.consentTitle")}</h4>
+            <p className="vault-modal-subtitle">
+              {t("reportAnalysis.consentSubtitle")}
+            </p>
+            <p className="vault-modal-doc-name">{consentTargetDoc.displayName}</p>
+            <ul className="vault-consent-points">
+              <li>{t("reportAnalysis.consentPoint1")}</li>
+              <li>{t("reportAnalysis.consentPoint2")}</li>
+              <li>{t("reportAnalysis.consentPoint3")}</li>
+              <li>{t("reportAnalysis.consentPoint4")}</li>
+            </ul>
+
+            <label className="vault-consent-checkbox">
+              <input
+                type="checkbox"
+                checked={analysisConsentChecked}
+                disabled={Boolean(analyzingDocId)}
+                onChange={(e) => setAnalysisConsentChecked(e.target.checked)}
+              />
+              <span>{t("reportAnalysis.consentCheckbox")}</span>
+            </label>
+
+            {analyzingDocId && (
+              <p className="vault-processing-hint">{t("reportAnalysis.processingHint")}</p>
+            )}
+            {analysisError && (
+              <p className="community-error-text" role="alert">{analysisError}</p>
+            )}
+
+            <div className="vault-modal-actions">
+              <button
+                type="button"
+                className="community-btn-primary"
+                disabled={!analysisConsentChecked || Boolean(analyzingDocId)}
+                onClick={handleRunAnalysis}
+              >
+                {analyzingDocId
+                  ? t("reportAnalysis.analyzingBtn")
+                  : t("reportAnalysis.startAnalysisBtn")}
+              </button>
+              <button
+                type="button"
+                className="community-btn-ghost"
+                disabled={Boolean(analyzingDocId)}
+                onClick={() => {
+                  setConsentTargetDoc(null);
+                  setAnalysisError("");
+                }}
+              >
+                {t("common.cancel")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STRUCTURED AI REPORT ANALYSIS PANEL */}
+      {activeAnalysis && (
+        <section className="vault-analysis-panel" aria-label={t("reportAnalysis.panelTitle")}>
+          <div className="vault-analysis-header">
+            <div>
+              <span className="section-label">{activeAnalysis.report_type}</span>
+              <h4>{t("reportAnalysis.panelTitle")}</h4>
+              <p className="vault-analysis-meta">
+                {activeAnalysisDoc?.displayName}
+                {activeAnalyzedAt
+                  ? ` • ${t("reportAnalysis.savedAt", { date: new Date(activeAnalyzedAt).toLocaleString() })}`
+                  : ""}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="community-btn-ghost"
+              onClick={() => {
+                setActiveAnalysis(null);
+                setActiveAnalysisDoc(null);
+              }}
+            >
+              {t("reportAnalysis.closePanel")}
+            </button>
+          </div>
+
+          <div className={`vault-urgency-banner urgency-${activeAnalysis.urgency || "routine"}`}>
+            <strong>
+              {t("reportAnalysis.urgencyLabel")}: {getUrgencyLabel(activeAnalysis.urgency)}
+            </strong>
+            {activeAnalysis.urgency_reason && <p>{activeAnalysis.urgency_reason}</p>}
+            {activeAnalysis.urgency === "urgent" && (
+              <p className="vault-urgent-alert">{t("reportAnalysis.urgentAlert")}</p>
+            )}
+          </div>
+
+          <div className="vault-analysis-block">
+            <h5>{t("reportAnalysis.summaryHeading")}</h5>
+            <p>{activeAnalysis.summary}</p>
+          </div>
+
+          <div className="vault-analysis-block">
+            <h5>{t("reportAnalysis.extractedHeading")}</h5>
+            <p className="vault-block-note">{t("reportAnalysis.extractedNote")}</p>
+            {(activeAnalysis.findings || []).length === 0 ? (
+              <p className="vault-block-note">{t("reportAnalysis.noFindings")}</p>
+            ) : (
+              <div className="vault-findings-table-wrap">
+                <table className="vault-findings-table">
+                  <thead>
+                    <tr>
+                      <th>{t("reportAnalysis.colTest")}</th>
+                      <th>{t("reportAnalysis.colValue")}</th>
+                      <th>{t("reportAnalysis.colRange")}</th>
+                      <th>{t("reportAnalysis.colStatus")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeAnalysis.findings.map((f, idx) => (
+                      <tr key={`${f.test_name}-${idx}`}>
+                        <td>{f.test_name}</td>
+                        <td>
+                          <strong>{f.reported_value}</strong> {f.unit || ""}
+                        </td>
+                        <td>{f.reference_range || "—"}</td>
+                        <td>
+                          <span className={`vault-status-chip status-${f.status}`}>
+                            {getStatusLabel(f.status)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {(activeAnalysis.abnormal_findings || []).length > 0 && (
+            <div className="vault-analysis-block">
+              <h5>{t("reportAnalysis.abnormalHeading")}</h5>
+              <div className="vault-abnormal-list">
+                {activeAnalysis.abnormal_findings.map((af, idx) => (
+                  <div key={`${af.test_name}-${idx}`} className="vault-abnormal-card">
+                    <strong>
+                      {af.test_name}: {af.reported_value}
+                      {af.reference_range ? ` (${af.reference_range})` : ""}
+                    </strong>
+                    {af.significance && (
+                      <p>
+                        <em>{t("reportAnalysis.significanceLabel")}:</em> {af.significance}
+                      </p>
+                    )}
+                    {af.limitations && (
+                      <p>
+                        <em>{t("reportAnalysis.limitationsLabel")}:</em> {af.limitations}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(activeAnalysis.term_explanations || []).length > 0 && (
+            <div className="vault-analysis-block">
+              <h5>{t("reportAnalysis.termsHeading")}</h5>
+              <ul className="vault-terms-list">
+                {activeAnalysis.term_explanations.map((te, idx) => (
+                  <li key={`${te.term}-${idx}`}>
+                    <strong>{te.term}:</strong> {te.explanation}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(activeAnalysis.doctor_questions || []).length > 0 && (
+            <div className="vault-analysis-block">
+              <h5>{t("reportAnalysis.questionsHeading")}</h5>
+              <ul className="vault-questions-list">
+                {activeAnalysis.doctor_questions.map((q, idx) => (
+                  <li key={idx}>{q}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="vault-analysis-safety">
+            <strong>{t("reportAnalysis.disclaimerHeading")}</strong>
+            <p>{activeAnalysis.disclaimer}</p>
+            {activeAnalysis.limitations && (
+              <p>
+                <em>{t("reportAnalysis.limitationsHeading")}:</em> {activeAnalysis.limitations}
+              </p>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

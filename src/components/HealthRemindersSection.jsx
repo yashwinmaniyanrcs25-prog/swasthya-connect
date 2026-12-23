@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useLanguage } from "../i18n/LanguageContext.jsx";
 import {
   cancelReminder,
   createReminder,
@@ -80,6 +81,7 @@ export default function HealthRemindersSection({
   onRefresh,
   onNotify,
 }) {
+  const { t } = useLanguage();
   const [type, setType] = useState("medicine");
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -256,17 +258,16 @@ export default function HealthRemindersSection({
     <div className="community-section-block feature-theme-amber">
       <div className="community-section-header">
         <div>
-          <h3>My Health Reminders</h3>
+          <h3>{t("reminders.title")}</h3>
           <p className="community-section-subtitle">
-            Personal, self-managed schedules for your medicines, appointments, checkups, and
-            follow-up visits.
+            {t("reminders.subtitle")}
           </p>
         </div>
 
         <div className="reminder-header-badges">
-          <span className="community-count-pill">{counts.upcoming ?? 0} upcoming</span>
+          <span className="community-count-pill">{t("hub.badges.upcoming", { count: counts.upcoming ?? 0 })}</span>
           {(counts.overdue ?? 0) > 0 && (
-            <span className="reminder-overdue-pill">{counts.overdue} overdue</span>
+            <span className="reminder-overdue-pill">{t("hub.badges.overdue", { count: counts.overdue })}</span>
           )}
         </div>
       </div>
