@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import "./App.css";
 import {
   DEMO_CREDENTIALS,
@@ -194,6 +195,15 @@ function App() {
     value: "",
     notes: "",
   });
+
+  useEffect(() => {
+    if (!selectedFacility) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setSelectedFacility(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedFacility]);
 
   const refreshInFlightRef = useRef(false);
   const activeAbortRef = useRef(null);
@@ -1834,6 +1844,7 @@ if (screen === "facilities") {
                   </span>
 
                   <button
+                    type="button"
                     onClick={() =>
                       setSelectedFacility(facility)
                     }
@@ -1856,158 +1867,228 @@ if (screen === "facilities") {
 
       {/* FACILITY DETAILS MODAL */}
 
-      {selectedFacility && (
+      {selectedFacility && typeof document !== "undefined" && (() => {
+        const cleanVal = (v) => {
+          const s = typeof v === "string" ? v.trim() : "";
+          return s && s.toLowerCase() !== "nil" && s.toLowerCase() !== "n/a" ? s : "";
+        };
+        const addr = cleanVal(selectedFacility.address) || cleanVal(selectedFacility.location);
+        const district = cleanVal(selectedFacility.district);
+        const locality = cleanVal(selectedFacility.locality);
+        const emailVal = cleanVal(selectedFacility.email);
+        const phoneVal = cleanVal(selectedFacility.phone);
+        const servicesVal = cleanVal(selectedFacility.services);
+        const hoursVal = cleanVal(selectedFacility.hours);
+        const descVal = cleanVal(selectedFacility.description);
+        const isActiveFac =
+          selectedFacility.isActive !== false &&
+          String(selectedFacility.status || "").toLowerCase() !== "inactive";
+        const statusTone = !isActiveFac
+          ? "is-inactive"
+          : String(selectedFacility.status || "").toLowerCase() === "available"
+            ? "is-available"
+            : "is-limited";
 
-        <div
-          className="facility-modal-overlay"
-          onClick={() =>
-            setSelectedFacility(null)
-          }
-        >
-
+        return createPortal(
           <div
-            className="facility-modal"
-            onClick={(e) =>
-              e.stopPropagation()
-            }
+            className="facility-modal-overlay sc-health-modal-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="facility-modal-title"
+            onClick={() => setSelectedFacility(null)}
           >
-
-            <button
-              className="modal-close"
-              onClick={() =>
-                setSelectedFacility(null)
-              }
+            <div
+              className="facility-modal sc-health-modal"
+              onClick={(e) => e.stopPropagation()}
             >
-              ×
-            </button>
-
-
-            <div className="modal-icon">
-              🏥
-            </div>
-
-
-            <span className="section-label">
-              {selectedFacility.type}
-            </span>
-
-
-            <h2>
-              {selectedFacility.name}
-            </h2>
-
-
-            <p className="modal-location">
-              📍 {selectedFacility.location}
-            </p>
-
-
-            <div className="modal-status">
-
-              <span
-                className={
-                  selectedFacility.status === "Available"
-                    ? "facility-status available"
-                    : "facility-status limited"
-                }
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Close facility details"
+                onClick={() => setSelectedFacility(null)}
               >
-                ● {selectedFacility.status}
-              </span>
+                ×
+              </button>
 
-            </div>
-
-
-            <div className="modal-info">
-
-              <div>
-                <span>
-                  🩺 Services
-                </span>
-
-                <strong>
-                  {selectedFacility.services}
-                </strong>
+              <div className="sc-fm-header">
+                <div className="sc-fm-icon" aria-hidden="true">
+                  <FacilityIcon size={26} />
+                </div>
+                <div className="sc-fm-heading">
+                  <div className="sc-fm-badges">
+                    <span className="sc-fm-category">
+                      {selectedFacility.type || "Healthcare Facility"}
+                    </span>
+                    <span className={`sc-fm-status ${statusTone}`}>
+                      {selectedFacility.status || (isActiveFac ? "Available" : "Inactive")}
+                    </span>
+                  </div>
+                  <h2 id="facility-modal-title" className="sc-fm-title">
+                    {selectedFacility.name}
+                  </h2>
+                  <p className="sc-fm-location">
+                    <PinIcon size={14} />
+                    <span>
+                      {addr || "Location not specified"}
+                      {district && !addr.toLowerCase().includes(district.toLowerCase()) ? ` • ${district}` : ""}
+                      {locality && !addr.toLowerCase().includes(locality.toLowerCase()) ? ` (${locality})` : ""}
+                    </span>
+                  </p>
+                </div>
               </div>
 
+              <div className="sc-fm-info-grid">
+                <div className="sc-fm-info-card is-wide">
+                  <span className="sc-fm-info-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                    Available Services
+                  </span>
+                  <strong className="sc-fm-info-value">{servicesVal || "Not specified"}</strong>
+                </div>
 
-              <div>
-                <span>
-                  🕐 Operating Hours
-                </span>
+                <div className="sc-fm-info-card">
+                  <span className="sc-fm-info-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
+                    Operating Hours
+                  </span>
+                  <strong className="sc-fm-info-value">{hoursVal || "Not specified"}</strong>
+                </div>
 
-                <strong>
-                  {selectedFacility.hours}
-                </strong>
+                <div className="sc-fm-info-card">
+                  <span className="sc-fm-info-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.09 10.91a16 16 0 0 0 4 4l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
+                    Contact Number
+                  </span>
+                  <strong className="sc-fm-info-value">
+                    {phoneVal ? <a href={`tel:${phoneVal}`}>{phoneVal}</a> : "Not provided"}
+                  </strong>
+                </div>
+
+                {emailVal && (
+                  <div className="sc-fm-info-card">
+                    <span className="sc-fm-info-label">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg>
+                      Email Address
+                    </span>
+                    <strong className="sc-fm-info-value">
+                      <a href={`mailto:${emailVal}`}>{emailVal}</a>
+                    </strong>
+                  </div>
+                )}
+
+                {typeof selectedFacility.distanceKm === "number" && (
+                  <div className="sc-fm-info-card">
+                    <span className="sc-fm-info-label">
+                      <PinIcon size={13} />
+                      Distance
+                    </span>
+                    <strong className="sc-fm-info-value">
+                      {selectedFacility.distanceKm.toFixed(1)} km (approx.)
+                    </strong>
+                  </div>
+                )}
+
+                {descVal && (
+                  <div className="sc-fm-info-card is-wide">
+                    <span className="sc-fm-info-label">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                      About Facility
+                    </span>
+                    <strong className="sc-fm-info-value">{descVal}</strong>
+                  </div>
+                )}
               </div>
 
-
-              <div>
-                <span>
-                  📞 Contact
-                </span>
-
-                <strong>
-                  {selectedFacility.phone}
-                </strong>
-              </div>
-
-            </div>
-
-
-            <button
-              className="primary-button"
-              onClick={() => {
-                window.location.href =
-                  `tel:${selectedFacility.phone}`;
-              }}
-            >
-              📞 Contact Facility
-            </button>
-
-            {role === "worker" && (
-              <div className="inline-row-actions" style={{ marginTop: "12px", justifyContent: "center" }}>
-                <button
-                  type="button"
-                  className="mini-action-btn"
-                  onClick={async () => {
-                    try {
-                      const nextStatus =
-                        selectedFacility.status === "Available" ? "Limited" : "Available";
-                      const res = await updateFacility(selectedFacility.id, {
-                        status: nextStatus,
-                      });
-                      setSelectedFacility(res.facility);
-                      await loadLiveData({ silent: true });
-                    } catch (err) {
-                      setMessage(err.message);
-                    }
-                  }}
-                >
-                  Toggle Status ({selectedFacility.status === "Available" ? "Set Limited" : "Set Available"})
-                </button>
-                <button
-                  type="button"
-                  className="mini-action-btn danger"
-                  onClick={async () => {
-                    try {
-                      await deleteFacility(selectedFacility.id);
+              <div className="sc-fm-actions">
+                {isActiveFac && (
+                  <button
+                    type="button"
+                    className="sc-fm-btn-primary"
+                    onClick={() => {
                       setSelectedFacility(null);
-                      await loadLiveData({ silent: true });
-                    } catch (err) {
-                      setMessage(err.message);
-                    }
-                  }}
+                      if (userProfile) {
+                        if (role === "member") {
+                          setMemberView("appointments");
+                          setScreen("member-dashboard");
+                        } else if (role === "worker") {
+                          setWorkerView("appointments");
+                          setScreen("worker-dashboard");
+                        } else if (role === "admin") {
+                          setScreen("admin-dashboard");
+                        }
+                      } else {
+                        openSignIn();
+                      }
+                    }}
+                  >
+                    {role === "member" ? "Book Appointment →" : "Manage Appointments →"}
+                  </button>
+                )}
+
+                {phoneVal && (
+                  <button
+                    type="button"
+                    className="sc-fm-btn-secondary"
+                    onClick={() => {
+                      window.location.href = `tel:${phoneVal}`;
+                    }}
+                  >
+                    Contact Facility
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="sc-fm-btn-ghost"
+                  onClick={() => setSelectedFacility(null)}
                 >
-                  Delete Facility
+                  ← Back to List
                 </button>
               </div>
-            )}
 
-          </div>
-
-        </div>
-
-      )}
+              {(role === "worker" || role === "admin") && (
+                <div className="sc-fm-admin-bar">
+                  <button
+                    type="button"
+                    className="sc-fm-admin-btn"
+                    onClick={async () => {
+                      try {
+                        const nextStatus =
+                          selectedFacility.status === "Available" ? "Limited" : "Available";
+                        const res = await updateFacility(selectedFacility.id, {
+                          status: nextStatus,
+                        });
+                        setSelectedFacility(res.facility);
+                        await loadLiveData({ silent: true });
+                      } catch (err) {
+                        setMessage(err.message);
+                      }
+                    }}
+                  >
+                    Toggle Status ({selectedFacility.status === "Available" ? "Set Limited" : "Set Available"})
+                  </button>
+                  <button
+                    type="button"
+                    className="sc-fm-admin-btn is-danger"
+                    onClick={async () => {
+                      try {
+                        await deleteFacility(selectedFacility.id);
+                        setSelectedFacility(null);
+                        await loadLiveData({ silent: true });
+                      } catch (err) {
+                        setMessage(err.message);
+                      }
+                    }}
+                  >
+                    Delete Facility
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
 
     </div>
   );

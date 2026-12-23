@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -55,6 +56,7 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
   const [searchSource, setSearchSource] = useState("");
 
   const [results, setResults] = useState([]);
+  const [selectedNearby, setSelectedNearby] = useState(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -80,6 +82,15 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const markersLayerRef = useRef(null);
+
+  useEffect(() => {
+    if (!selectedNearby) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setSelectedNearby(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedNearby]);
 
   useEffect(() => {
     let active = true;
@@ -970,6 +981,13 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
                 </div>
 
                 <div className="nearby-card-actions">
+                  <button
+                    type="button"
+                    className="nearby-details-btn"
+                    onClick={() => setSelectedNearby(item)}
+                  >
+                    View Details →
+                  </button>
                   <a
                     href={item.googleMapsUrl}
                     target="_blank"
@@ -1012,6 +1030,145 @@ export default function NearbyFacilitiesSection({ isSignedIn = false, onOpenSign
             (ODbL).
           </p>
         </>
+      )}
+
+      {selectedNearby && typeof document !== "undefined" && createPortal(
+        <div
+          className="facility-modal-overlay sc-health-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nearby-modal-title"
+          onClick={() => setSelectedNearby(null)}
+        >
+          <div className="facility-modal sc-health-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="modal-close"
+              aria-label="Close facility details"
+              onClick={() => setSelectedNearby(null)}
+            >
+              ×
+            </button>
+
+            <div className="sc-fm-header">
+              <div className="sc-fm-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9h.01M9 13h.01M9 17h.01" />
+                </svg>
+              </div>
+              <div className="sc-fm-heading">
+                <div className="sc-fm-badges">
+                  <span className="sc-fm-category">
+                    {selectedNearby.primaryType || "Healthcare Facility"}
+                  </span>
+                  <span className="sc-fm-status is-directory">
+                    OpenStreetMap Directory
+                  </span>
+                </div>
+                <h2 id="nearby-modal-title" className="sc-fm-title">{selectedNearby.name}</h2>
+                <p className="sc-fm-location">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                  <span>{selectedNearby.address || "Address not mapped in OpenStreetMap"}</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="sc-fm-info-grid">
+              {typeof selectedNearby.distanceKm === "number" && (
+                <div className="sc-fm-info-card">
+                  <span className="sc-fm-info-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                    Distance
+                  </span>
+                  <strong className="sc-fm-info-value">
+                    {formatApproxDistance(selectedNearby.distanceKm)}
+                  </strong>
+                </div>
+              )}
+              <div className="sc-fm-info-card">
+                <span className="sc-fm-info-label">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
+                  Operating Hours
+                </span>
+                <strong className="sc-fm-info-value">
+                  {selectedNearby.openingHours || "Not listed in OpenStreetMap"}
+                </strong>
+              </div>
+              <div className="sc-fm-info-card">
+                <span className="sc-fm-info-label">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.09 10.91a16 16 0 0 0 4 4l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" /></svg>
+                  Contact Number
+                </span>
+                <strong className="sc-fm-info-value">
+                  {selectedNearby.phone ? (
+                    <a href={`tel:${selectedNearby.phone}`}>{selectedNearby.phone}</a>
+                  ) : (
+                    "Not listed in OpenStreetMap"
+                  )}
+                </strong>
+              </div>
+              <div className="sc-fm-info-card">
+                <span className="sc-fm-info-label">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                  Data Source
+                </span>
+                <strong className="sc-fm-info-value">OpenStreetMap (ODbL)</strong>
+              </div>
+              {selectedNearby.website && (
+                <div className="sc-fm-info-card is-wide">
+                  <span className="sc-fm-info-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></svg>
+                    Website
+                  </span>
+                  <strong className="sc-fm-info-value">
+                    <a
+                      href={selectedNearby.website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {selectedNearby.website}
+                    </a>
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            <div className="sc-fm-actions">
+              {selectedNearby.googleMapsUrl && (
+                <a
+                  href={selectedNearby.googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="sc-fm-btn-primary"
+                >
+                  Open in Google Maps ↗
+                </a>
+              )}
+              {selectedNearby.phone ? (
+                <a href={`tel:${selectedNearby.phone}`} className="sc-fm-btn-secondary">
+                  Contact Facility
+                </a>
+              ) : selectedNearby.osmUrl ? (
+                <a
+                  href={selectedNearby.osmUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="sc-fm-btn-secondary"
+                >
+                  OSM Record ↗
+                </a>
+              ) : null}
+              <button
+                type="button"
+                className="sc-fm-btn-ghost"
+                onClick={() => setSelectedNearby(null)}
+              >
+                ← Back to List
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </section>
   );

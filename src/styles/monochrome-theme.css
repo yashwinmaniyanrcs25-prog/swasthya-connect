@@ -49,13 +49,411 @@ body,
   display: none !important;
 }
 
-.dashboard > *:not(.medical-background),
-.worker-dashboard > *,
-.member-dashboard > *,
-.facilities-page > *,
-.ai-page > * {
+.dashboard > *:not(.medical-background):not(.mobile-drawer-backdrop):not(.mobile-nav-drawer):not(.facility-modal-overlay),
+.worker-dashboard > *:not(.mobile-drawer-backdrop):not(.mobile-nav-drawer):not(.facility-modal-overlay):not(.vault-modal-overlay),
+.member-dashboard > *:not(.mobile-drawer-backdrop):not(.mobile-nav-drawer):not(.facility-modal-overlay):not(.vault-modal-overlay),
+.facilities-page > *:not(.mobile-drawer-backdrop):not(.mobile-nav-drawer):not(.facility-modal-overlay),
+.ai-page > *:not(.mobile-drawer-backdrop):not(.mobile-nav-drawer):not(.facility-modal-overlay) {
   position: relative;
   z-index: 1;
+}
+
+.facility-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.facility-modal-overlay .facility-modal {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.facility-modal-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.facility-modal-actions-row > * {
+  flex: 1 1 160px;
+}
+
+.facility-card-footer button:focus-visible,
+.nearby-details-btn:focus-visible,
+.modal-close:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.nearby-details-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #080808;
+  border: 1px solid #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.nearby-details-btn:hover {
+  background: #e5e5e5;
+  border-color: #e5e5e5;
+  transform: translateY(-1px);
+}
+
+/* ============================================================================
+   HEALTHCARE FACILITY DETAILS MODAL (STRICT MONOCHROME PALETTE)
+   Strictly scoped to .sc-health-modal-overlay so unrelated pages stay intact.
+   ============================================================================ */
+
+.facility-modal-overlay.sc-health-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(8, 8, 8, 0.84);
+  backdrop-filter: blur(8px);
+}
+
+.sc-health-modal-overlay .sc-health-modal {
+  position: relative;
+  width: min(600px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 28px 28px 24px;
+  border-radius: 24px;
+  border: 1px solid #383838;
+  background: #141414;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  color: #ffffff;
+}
+
+.sc-health-modal .modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid #383838;
+  background: #1b1b1b;
+  color: #ffffff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.sc-health-modal .modal-close:hover {
+  background: #282828;
+  border-color: #666666;
+  color: #ffffff;
+}
+
+.sc-health-modal .modal-close:focus-visible,
+.sc-fm-btn-primary:focus-visible,
+.sc-fm-btn-secondary:focus-visible,
+.sc-fm-btn-ghost:focus-visible,
+.sc-fm-admin-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.sc-fm-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-right: 40px;
+  margin-bottom: 18px;
+}
+
+.sc-fm-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1b1b1b;
+  border: 1px solid #383838;
+  color: #ffffff;
+}
+
+.sc-fm-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.sc-fm-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sc-fm-category {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: #1b1b1b;
+  border: 1px solid #383838;
+  color: #a0a0a0;
+}
+
+.sc-fm-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: #242424;
+  border: 1px solid #383838;
+  color: #ffffff;
+}
+
+.sc-fm-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.sc-fm-status.is-inactive::before,
+.sc-fm-status.is-limited::before {
+  background: #a0a0a0;
+}
+
+.sc-health-modal .sc-fm-title {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ffffff;
+}
+
+.sc-health-modal .sc-fm-location {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #a0a0a0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sc-fm-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.sc-fm-info-card {
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: #1b1b1b;
+  border: 1px solid #383838;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.sc-fm-info-card:hover {
+  border-color: #555555;
+  background: #202020;
+}
+
+.sc-fm-info-card.is-wide {
+  grid-column: 1 / -1;
+}
+
+.sc-fm-info-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #a0a0a0;
+}
+
+.sc-fm-info-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #ffffff;
+  word-break: break-word;
+}
+
+.sc-fm-info-value a {
+  color: #ffffff;
+  text-decoration: none;
+  border-bottom: 1px solid #555555;
+}
+
+.sc-fm-info-value a:hover {
+  border-bottom-color: #ffffff;
+}
+
+.sc-fm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.sc-fm-btn-primary,
+.sc-fm-btn-secondary,
+.sc-fm-btn-ghost {
+  flex: 1 1 155px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+
+.sc-fm-btn-primary {
+  background: #ffffff;
+  border: 1px solid #ffffff;
+  color: #080808;
+}
+
+.sc-fm-btn-primary:hover {
+  background: #e5e5e5;
+  border-color: #e5e5e5;
+  transform: translateY(-1px);
+}
+
+.sc-fm-btn-secondary,
+.sc-fm-btn-ghost {
+  background: #1b1b1b;
+  border: 1px solid #383838;
+  color: #ffffff;
+}
+
+.sc-fm-btn-secondary:hover,
+.sc-fm-btn-ghost:hover {
+  background: #262626;
+  border-color: #666666;
+  color: #ffffff;
+}
+
+.sc-fm-admin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #383838;
+}
+
+.sc-fm-admin-btn {
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  background: #1b1b1b;
+  border: 1px solid #383838;
+  color: #ffffff;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.sc-fm-admin-btn:hover {
+  background: #262626;
+  border-color: #666666;
+}
+
+.sc-fm-admin-btn.is-danger {
+  color: #d4d4d4;
+}
+
+.sc-fm-admin-btn.is-danger:hover {
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+@media (max-width: 600px) {
+  .sc-health-modal-overlay .sc-health-modal {
+    padding: 22px 18px 18px;
+    border-radius: 20px;
+  }
+
+  .sc-fm-header {
+    gap: 12px;
+    padding-right: 34px;
+  }
+
+  .sc-fm-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+  }
+
+  .sc-health-modal .sc-fm-title {
+    font-size: 20px;
+  }
+
+  .sc-fm-info-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sc-fm-actions {
+    flex-direction: column;
+  }
+
+  .sc-fm-btn-primary,
+  .sc-fm-btn-secondary,
+  .sc-fm-btn-ghost {
+    flex: 1 1 auto;
+    width: 100%;
+  }
 }
 
 /* 2. NAVIGATION BARS (HOME, WORKER, MEMBER, ADMIN, FACILITIES) */
